@@ -709,7 +709,23 @@ fn open(app: State<'_, App>, target: String) -> Res<()> {
 /// The player's screenshots, for the window's background (read through the asset protocol, never bundled).
 #[tauri::command]
 fn captures(app: State<'_, App>) -> Vec<String> {
-    sys::list_captures(&app.paths.captures).into_iter().map(|p| p.display().to_string()).collect()
+    let mut found = sys::list_captures(&app.paths.captures);
+    // A fresh install has no screenshots yet: the pictures shipped in `fonds`
+    // beside VIctory S.exe are copied in once, so the window has a background
+    // from the first start (the player's own screenshots join them later).
+    if found.is_empty()
+        && let Some(fonds) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("fonds")))
+        && let Ok(rd) = std::fs::read_dir(&fonds)
+    {
+        let _ = std::fs::create_dir_all(&app.paths.captures);
+        for p in rd.flatten().map(|e| e.path()) {
+            if let Some(name) = p.file_name() {
+                let _ = std::fs::copy(&p, app.paths.captures.join(name));
+            }
+        }
+        found = sys::list_captures(&app.paths.captures);
+    }
+    found.into_iter().map(|p| p.display().to_string()).collect()
 }
 
 /// A screenshot of the running game now.

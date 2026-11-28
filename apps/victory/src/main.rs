@@ -448,7 +448,9 @@ fn main() -> Result<()> {
                     translate::precompile(vec![folder], options.jobs)?;
                 }
                 if what != "shaders" {
-                    warm::run(options.jobs, None, false, false, None)?;
+                    // Only the pipelines earlier games drew with (early-pipelines.txt),
+                    // not every one the cache knows (80,000+, hours on a 6-core PC).
+                    warm::run(options.jobs, None, false, true, None)?;
                     warm::into_library(options.jobs)?;
                 }
                 return Ok(());
