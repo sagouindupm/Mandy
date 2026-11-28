@@ -408,6 +408,18 @@ pub(crate) fn alias(list: &HostList, placed: This, source: This) -> bool {
     true
 }
 
+/// Whether a staging buffer whose first fill read nothing, or whose detile
+/// failed, is left as zeros (`VICTORY_STAGING_ZERO=1`; off by default).
+///
+/// A pooled piece used before is already zeroed when it is cut
+/// (`crate::pool::staging`), so what such a buffer holds is zeros or an
+/// earlier fill of the same texture; this only trades the latter for zeros
+/// (after edupo, cold-project-vi cb64832dab).
+fn staging_zero() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_STAGING_ZERO").is_some_and(|v| v == "1"))
+}
+
 /// Whether a texture refresh that finds the runtime remapping title memory
 /// goes on without waiting for it (`VICTORY_TEXTURE_NO_WAIT=1`; off by
 /// default).
@@ -1900,6 +1912,11 @@ impl Staging {
             if got != 0 {
                 last.hash = Some(digest(read));
                 self.detile(read);
+            } else if staging_zero() && self.gpu.is_none() {
+                // Nothing could be read: zeros until the pages are read at
+                // the next refresh, not an earlier fill ([`staging_zero`];
+                // the card's way keeps its tables in the buffer).
+                self.clear();
             }
             got
         });
@@ -2019,9 +2036,25 @@ impl Staging {
                     .detile(tiled, mip, slice, linear, pitch, pitch * rows as usize)
             {
                 tracing::warn!(?e, mip, slice, "texture not detiled");
+                if staging_zero() {
+                    // The rest: zeros, not an earlier fill ([`staging_zero`]).
+                    linear.fill(0);
+                    let end = footprint.Offset as usize + len;
+                    if end < self.bytes as usize {
+                        // SAFETY: the rest of the mapped staging buffer.
+                        unsafe { std::ptr::write_bytes(self.data.add(end), 0, self.bytes as usize - end) };
+                    }
+                }
                 return;
             }
         }
+    }
+
+    /// Zeros over the whole staging buffer ([`staging_zero`]).
+    fn clear(&self) {
+        // SAFETY: the mapped staging buffer, `bytes` long.
+        unsafe { std::ptr::write_bytes(self.data, 0, self.bytes as usize) };
+        self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
