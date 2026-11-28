@@ -2025,10 +2025,6 @@ fn count_draw() {
 /// Every draw recorded since the start (the warm-up start watches it).
 static DRAWS_EVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Draws recorded since the start, any kind ([`take_counts`] empties its own count).
-pub(crate) fn draws_ever() -> u64 {
-    DRAWS_EVER.load(std::sync::atomic::Ordering::Relaxed)
-}
 
 /// Draws of the kinds the host does not run yet (indirect, mesh), and
 /// dispatches, counted per frame for the log.

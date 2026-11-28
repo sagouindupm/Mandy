@@ -4670,10 +4670,7 @@ pub(crate) mod awake;
 mod card_steps;
 #[cfg(feature = "diagnostics")]
 pub(crate) mod indirects;
-mod font;
 mod lazy;
-mod menu;
-mod panel;
 pub(crate) mod place;
 mod send;
 pub(crate) use send::{goes_as_words, words_under};
@@ -10615,13 +10612,6 @@ struct Presenter {
     hwnd: HWND,
     meter: Meter,
     composer: Option<crate::compose::Composer>,
-    /// The numbers panel (F3), in every build.
-    panel: panel::Panel,
-    /// What the card does for frame generation, for the first seconds.
-    notice: panel::Notice,
-    advisor: panel::Advisor,
-    /// The F1 settings menu.
-    menu: menu::Menu,
     /// The swap chain lets a frame be shown at once ([`tearing`]): its flags, kept for
     /// ResizeBuffers, which may not change them.
     tearing: bool,
@@ -10719,11 +10709,6 @@ impl Meter {
             intervals: Vec::with_capacity(512),
             caption: None,
         }
-    }
-
-    /// Whether the next frame counted makes the frame-rate line.
-    fn line_due(&self) -> bool {
-        self.since.elapsed() >= std::time::Duration::from_secs(1)
     }
 
     /// Counts a presented frame.
@@ -11223,13 +11208,13 @@ impl Meter {
             buffer.truncate(n.max(0) as usize);
             self.caption = Some(buffer);
         }
-        let Some(caption) = &self.caption else { return };
-        // With frame generation showing more frames than are rendered, both rates.
-        let text = match crate::streamline::shown_per_frame() {
-            1 => format!(" | VIctory-NVIDIA {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
-            per => format!(" | VIctory-NVIDIA {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
-        };
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        if self.caption.is_none() {
+            return;
+        }
+        // VIctory S: the title bar in our colours, and our own text in place of
+        // the title's (the frame rate is shown there, nowhere on the picture).
+        paint_caption(hwnd.0 as usize);
+        let mut text: Vec<u16> = caption_text(fps, ms, draws).encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and
@@ -11501,10 +11486,9 @@ impl Host {
             } else {
                 crate::popwatch::take(&self.device, list, texture)
             };
-            p.panel.draw(self, copy, &back, (width, height), format);
-            p.notice.draw(self, copy, &back, (width, height), format);
-            p.advisor.draw(self, copy, &back, (width, height), format, p.notice.showing());
-            p.menu.draw(self, copy, &back, (width, height), format);
+            // (VIctory S: nothing of ours is drawn over the title's picture: no
+            // stats panel, settings menu, frame-rate line or notice. The window's
+            // title says the frame rate.)
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -11589,9 +11573,6 @@ impl Host {
             crate::streamline::present_returned(called);
             crate::streamline::present_ends(presenting);
             showing.next("the frame meter");
-            p.panel.frame(p.meter.line_due());
-            p.advisor.frame();
-            p.menu.frame();
             p.meter.frame(p.hwnd);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -11684,10 +11665,6 @@ impl Host {
                 hwnd,
                 meter: Meter::new(),
                 composer: None,
-                panel: panel::Panel::new(),
-                notice: panel::Notice::new(),
-                advisor: panel::Advisor::new(),
-                menu: menu::Menu::new(),
                 tearing,
                 presents_tearing: tearing,
                 present_refused: false,
@@ -13561,3 +13538,86 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
     }
 }
 
+
+/// The window's title: Sagouindupm | VIctory, the console profile, the frame
+/// rate (with frame generation on, " · 22 shown": the frames presented), then
+/// the card (its name, its memory in use of its budget) and the shaders
+/// translated so far, then a note for a few seconds (the keyboard's driving
+/// mode, [`crate::caption_note`]).
+fn caption_text(fps: f64, ms: f64, draws: f64) -> String {
+    static CARD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let card = CARD.get_or_init(|| {
+        host()
+            .and_then(|h| h.adapter.as_ref())
+            // SAFETY: a plain query.
+            .and_then(|a| unsafe { a.GetDesc1() }.ok())
+            .map(|d| {
+                let n = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+                String::from_utf16_lossy(&d.Description[..n])
+                    .replace("NVIDIA GeForce ", "")
+                    .replace("AMD Radeon ", "")
+                    .trim()
+                    .to_owned()
+            })
+            .unwrap_or_default()
+    });
+    let vram = host()
+        .and_then(|h| h.video_memory())
+        .map(|[budget, used, _, _]| format!(" {:.1}/{:.1} Go", used as f64 / 1e9, budget as f64 / 1e9))
+        .unwrap_or_default();
+    let shaders = crate::pipeline::kept()[2];
+    let shown = shown_text(fps, crate::streamline::shown_per_frame());
+    let note = crate::caption_note::current().map(|n| format!("  |  {n}")).unwrap_or_default();
+    format!(
+        "Sagouindupm | VIctory  {}  |  {fps:.0} fps{shown}  {ms:.0} ms  {draws:.0} draws  |  {card}{vram}  |  {shaders} shaders{note}",
+        console_name()
+    )
+}
+
+/// "Series S" or "Series X": the console profile this run was started with
+/// (`VICTORY_MENU_CONSOLE`, set by `victory play`; Series S when unknown).
+fn console_name() -> &'static str {
+    static NAME: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| match std::env::var("VICTORY_MENU_CONSOLE").as_deref() {
+        Ok("series-x") => "Series X",
+        _ => "Series S",
+    })
+}
+
+/// " · 22 shown" after the frame rate: `fps` times the frames shown per
+/// rendered one; nothing without frame generation.
+fn shown_text(fps: f64, per: u32) -> String {
+    if per <= 1 { String::new() } else { format!(" · {:.0} shown", fps * f64::from(per)) }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    #[test]
+    fn frames_shown_after_the_frame_rate() {
+        assert_eq!(super::shown_text(11.2, 1), "");
+        assert_eq!(super::shown_text(11.2, 2), " · 22 shown");
+        assert_eq!(super::shown_text(10.0, 3), " · 30 shown");
+    }
+}
+
+/// The title bar in the sunset pink of the title's own art (#FF3C78) with a
+/// coral border (#FF6B35) and white text (Windows 11; older systems ignore
+/// the attributes). Once per window.
+fn paint_caption(hwnd: usize) {
+    static PAINTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if PAINTED.swap(hwnd, Ordering::Relaxed) == hwnd {
+        return;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+    // COLORREF is 0x00BBGGRR.
+    const CAPTION: u32 = 0x0078_3CFF; // #FF3C78
+    const BORDER: u32 = 0x0035_6BFF; // #FF6B35
+    const TEXT: u32 = 0x00FF_FFFF;
+    for (attribute, colour) in [(35u32, CAPTION), (34, BORDER), (36, TEXT)] {
+        // SAFETY: a window handle and a 4-byte value.
+        unsafe { DwmSetWindowAttribute(hwnd as isize, attribute, (&raw const colour).cast(), 4) };
+    }
+}
