@@ -9,6 +9,15 @@
 
 # Build output
 /target/
+# The downloadable package (scripts/package-release.ps1)
+/dist/
+# Graphical launcher (launcher/): npm packages, build output, the icon drawn by build.rs
+/launcher/node_modules/
+/launcher/dist/
+/launcher/src-tauri/target/
+/launcher/src-tauri/gen/
+/launcher/src-tauri/icons/
+/launcher-preview*.png
 /tests/fixtures/*/target/
 
 # Local configuration (contains paths to YOUR files)
