@@ -1,5 +1,5 @@
 //! Where things are: the repository or the downloaded package (victory.exe, series-s/reglages.json) and the
-//! launcher's own folder %LOCALAPPDATA%\Sagouindupm-NeoS (lanceur.json, victory.toml, journaux, captures, NVIDIA's
+//! launcher's own folder %LOCALAPPDATA%\Sagouindupm-S2 (lanceur.json, victory.toml, journaux, captures, NVIDIA's
 //! files), the same as series-s/reglages.ps1. Its own, apart from Sagouindupm | VIctory's (%LOCALAPPDATA%\Sagouindupm):
 //! the Neo engine's shaders and pipelines are not that engine's.
 //!
@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 /// The launcher's folder under %LOCALAPPDATA%.
-pub const HOME_NAME: &str = "Sagouindupm-NeoS";
+pub const HOME_NAME: &str = "Sagouindupm-S2";
 
 #[derive(Clone, Debug)]
 pub struct Paths {

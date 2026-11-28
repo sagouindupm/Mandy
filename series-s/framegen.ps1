@@ -1,6 +1,6 @@
 ﻿# Sagouindupm | VIctory: the NVIDIA Streamline files frame generation needs (and DLSS super resolution with it),
 # fetched from NVIDIA's own release on GitHub into the launchers' frame generation folder
-# (%LOCALAPPDATA%\Sagouindupm-NeoS\framegen by default; VIctory S on Neo gives it to victory play as
+# (%LOCALAPPDATA%\Sagouindupm-S2\framegen by default; VIctory S gives it to victory play as
 # VICTORY_STREAMLINE_DIR). Run by both launchers ("framegen" in series-s\reglages.json says what to take, from where,
 # and each DLL's SHA-256):
 #
@@ -22,7 +22,7 @@ $Reglages = Get-Content (Join-Path $PSScriptRoot 'reglages.json') -Raw -Encoding
 $Fg = $Reglages.framegen
 $Sl = $Fg.streamline
 if (-not $Dest) {
-    $home_ = if ($env:SAGOUINDUPM_HOME) { $env:SAGOUINDUPM_HOME } else { Join-Path $env:LOCALAPPDATA 'Sagouindupm-NeoS' }
+    $home_ = if ($env:SAGOUINDUPM_HOME) { $env:SAGOUINDUPM_HOME } else { Join-Path $env:LOCALAPPDATA 'Sagouindupm-S2' }
     $Dest = Join-Path $home_ $Fg.dossier
 }
 $Dlls = @($Sl.fichiers)

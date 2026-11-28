@@ -431,7 +431,7 @@ pub fn profile(r: &Reglages, hw: &Hardware) -> Profile {
     p
 }
 
-/// Where the launcher fetches NVIDIA's files (%LOCALAPPDATA%\Sagouindupm-NeoS\framegen).
+/// Where the launcher fetches NVIDIA's files (%LOCALAPPDATA%\Sagouindupm-S2\framegen).
 pub fn framegen_dir(paths: &Paths, r: &Reglages) -> PathBuf {
     paths.home.join(&r.framegen.dossier)
 }

@@ -1,9 +1,9 @@
-VIctory S {VERSION} on Neo: quick start
-=======================================
+VIctory S {VERSION}: quick start
+==============================
 
-VIctory S runs YOUR copy of an Xbox Series game on PC. This build uses the Neo engine
-(KyleS98/VIctory-Neo) with its own built-in settings, and Sagouindupm | VIctory's launcher,
-window and keyboard/mouse controls. No game file is provided here: you need your own copy.
+VIctory S runs YOUR copy of an Xbox Series game on PC: its own engine with built-in
+settings, Sagouindupm | VIctory's launcher, window and keyboard/mouse controls. No game
+file is provided here: you need your own copy.
 
 0. You need the COMPLETE copy of the game: game_scarlett_master.exe with all its archives
    next to it (shaders.rpf, levels.rpf and the other .rpf files, ~130 GB for v1.0.2.1), in its
@@ -38,12 +38,14 @@ to your report.
 
 Contents
 - VIctory S.exe              the launcher
-- engine\victory.exe         the Neo engine (KyleS98/VIctory-Neo, with Sagouindupm | VIctory's
-                             window, controls and fixes)
+- engine\victory.exe         the engine
 - series-s\reglages.json     the launcher's settings
 - series-s\framegen.ps1      fetches NVIDIA's DLSS and frame generation files from NVIDIA
 - LICENSE                    GPL-3.0-or-later
 
-Your settings, logs and screenshots: %LOCALAPPDATA%\Sagouindupm-NeoS
-The engine's caches: %LOCALAPPDATA%\victory\cache-neo-s; saves: %LOCALAPPDATA%\victory\data
+Your settings, logs and screenshots: %LOCALAPPDATA%\Sagouindupm-S2
+The engine's caches: %LOCALAPPDATA%\victory\cache-s2; saves: %LOCALAPPDATA%\victory\data
 This project is not affiliated with the game's publisher or developer.
+
+Credits: built on the VIctory family of projects (Marvisak/VIctory, fxceless, trustno1-coder,
+readmet3xt-lab/foxhound, KyleS98, avatarmanz, Vice-Tay and their contributors), GPL-3.0.

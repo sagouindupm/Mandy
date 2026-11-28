@@ -62,7 +62,7 @@ if (-not $SkipBuild) {
 foreach ($f in $engineExe, $launcherExe) { if (-not (Test-Path $f)) { throw "Not found: $f (build first, or run without -SkipBuild)." } }
 
 # ------------------------------------------------------------------ assembly
-$name = "VIctory-S-$Version-neo"
+$name = "VIctory-S-$Version"
 $dist = Join-Path $Root 'dist'
 $out = Join-Path $dist $name
 $zip = Join-Path $dist "$name.zip"

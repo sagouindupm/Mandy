@@ -1,18 +1,18 @@
 {
   "a_lire": [
-    "VIctory S on Neo: the settings of the graphical launcher (VIctory S.exe) for the Neo engine (KyleS98/VIctory-Neo).",
+    "VIctory S: the settings of the graphical launcher (VIctory S.exe) for its engine (engine/victory.exe).",
     "The engine starts with its own built-in settings (victory play, apps/victory/src/play.rs): the launcher passes",
     "the player's choices as victory play's options (console, picture size, DLSS, frame generation, frame-rate cap)",
     "and the switches below with --set. The texts the launcher shows (titre, note of the groups, nom, mesure,",
     "avertissement, conseil, sans_avx2, profil, the notes of petite_ram and dlss) stay in French here: they are the",
     "French window's texts. The English ones live in the graphical launcher, matched by id. The other notes are in English."
   ],
-  "profil": "Moteur Neo (KyleS98/VIctory-Neo) avec ses propres réglages intégrés (victory play), et les ajouts de Sagouindupm | VIctory : mémoire, image, fenêtre et commandes PC.",
+  "profil": "Le moteur avec ses réglages intégrés, et les ajouts de Sagouindupm | VIctory : mémoire, image, fenêtre et commandes PC.",
   "groupes": [
     {
       "id": "sagouindupm",
       "titre": "Ajouts Sagouindupm | VIctory",
-      "note": "Par-dessus les réglages intégrés de Neo : sections de 2 Mo, NaN effacés, mémoire GPU en lecture seule laissée de côté, plans de profondeur dessinés tout de suite.",
+      "note": "Par-dessus les réglages intégrés du moteur : sections de 2 Mo, NaN effacés, mémoire GPU en lecture seule laissée de côté, plans de profondeur dessinés tout de suite.",
       "env": {
         "VICTORY_SECTION_MB": "2",
         "VICTORY_NAN_SCRUB": "1",
@@ -22,8 +22,8 @@
     }
   ],
   "neo": {
-    "note": "Neo's own settings are built into victory.exe (victory play). The launcher gives victory play its options from lanceur.json (console, res_x, dlss_mode, framegen + fg_type + fg_x, fps_cap) and, with --set, the groups' switches, the light estimate (lumiere: VICTORY_AMBIENT, 'off' unsets it), the mouse capture (VICTORY_MOUSE_CAPTURE) and the keyboard (controles). Its caches are kept apart from other builds' (cache, under %LOCALAPPDATA%\\victory); the saves are shared. Preparation: victory play <same options> --prepare shaders, then --prepare pipelines.",
-    "cache": "cache-neo-s",
+    "note": "The engine's own settings are built into victory.exe (victory play). The launcher gives victory play its options from lanceur.json (console, res_x, dlss_mode, framegen + fg_type + fg_x, fps_cap) and, with --set, the groups' switches, the light estimate (lumiere: VICTORY_AMBIENT, 'off' unsets it), the mouse capture (VICTORY_MOUSE_CAPTURE) and the keyboard (controles). Its caches are kept apart from other builds' (cache, under %LOCALAPPDATA%\\victory); the saves are shared. Preparation: victory play <same options> --prepare shaders, then --prepare pipelines.",
+    "cache": "cache-s2",
     "variable_souris": "VICTORY_MOUSE_CAPTURE",
     "variable_lumiere": "VICTORY_AMBIENT",
     "tailles_s": [
@@ -65,7 +65,7 @@
     "conseil": "Gardez toute la copie du jeu dans son propre dossier (par exemple C:\\Jeux\\GTA6), pas en vrac dans Téléchargements."
   },
   "materiel": {
-    "note": "The PC's card, CPU and RAM, read for the window (the card's name, DLSS, frame generation, warnings) and for the 24 GB rule. With Neo the thread and card tiers below are only shown, not applied: Neo's built-in settings are the engine's.",
+    "note": "The PC's card, CPU and RAM, read for the window (the card's name, DLSS, frame generation, warnings) and for the 24 GB rule. The thread and card tiers below are only shown, not applied: the engine's built-in settings apply.",
     "processeur": {
       "note": "Helper threads according to the CPU's logical cores (threads).",
       "crans": [
@@ -194,7 +194,7 @@
       {
         "id": "quality",
         "nom": "DLSS Qualité (720)",
-        "mesure": "Le réglage de Neo : 39 images/s mesurées dans la cellule du prologue (RTX 3090 Ti)."
+        "mesure": "Conseillé sur les cartes NVIDIA RTX."
       },
       {
         "id": "balanced",
@@ -271,7 +271,7 @@
     }
   },
   "controles": {
-    "note": "Keyboard and mouse (crates/victory-hle/src/modules/gameinput/keymap.rs): the title reads a gamepad only, so the keyboard and the mouse drive a stand-in pad (merged with a real controller, which always works). Two modes, as a GTA-style pad does different things on foot and in a vehicle: F (enter/exit) and V flip them, the window title shows the mode for a few seconds, and the first key of a game says that V is there (a mission may begin in a vehicle, the boat). Keys go by their place on a US keyboard, so AZERTY and QWERTZ get the same places (ZQSD); the option clavier_lettres in lanceur.json reads them by their printed letter instead. The mouse is captured while the game window is in front (Neo's capture, VICTORY_MOUSE_CAPTURE=1, the option capture_souris, on by default); Alt+Tab leaves it. VICTORY_KEYMAP=<file> rebinds over the PC layout, =classic the old one, =neo Neo's own.",
+    "note": "Keyboard and mouse (crates/victory-hle/src/modules/gameinput/keymap.rs): the title reads a gamepad only, so the keyboard and the mouse drive a stand-in pad (merged with a real controller, which always works). Two modes, as a GTA-style pad does different things on foot and in a vehicle: F (enter/exit) and V flip them, the window title shows the mode for a few seconds, and the first key of a game says that V is there (a mission may begin in a vehicle, the boat). Keys go by their place on a US keyboard, so AZERTY and QWERTZ get the same places (ZQSD); the option clavier_lettres in lanceur.json reads them by their printed letter instead. The mouse is captured while the game window is in front (VICTORY_MOUSE_CAPTURE=1, the option capture_souris, on by default); Alt+Tab leaves it. VICTORY_KEYMAP=<file> rebinds over the PC layout, =classic the old one, =neo the engine's own.",
     "variable_clavier": "VICTORY_KEYBOARD",
     "valeur_lettres": "letters",
     "variable_disposition": "VICTORY_KEYMAP",

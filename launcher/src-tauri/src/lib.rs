@@ -757,7 +757,7 @@ fn profile_text(p: &Profile, s: &Settings, r: &Reglages, dlss_ok: bool) -> Strin
         .unwrap_or_else(|| "no DLSS (the game's 720)".into());
     let console = if choice(s, "console") == "series-x" { "Series X" } else { "Series S" };
     let mut lines = vec![
-        format!("Engine: Neo (VIctory S on Neo) · {console} · {}", p.label),
+        format!("Engine: VIctory S · {console} · {}", p.label),
         format!("Mode: {mode} · fps cap {} · light {}", choice(s, "fps_cap"), choice(s, "lumiere")),
     ];
     if s.bool("framegen") {
@@ -822,7 +822,7 @@ fn feedback_url(app: &App) -> String {
     if hw.ram_bytes > 0 {
         q.push(("ram", gib(hw.ram_bytes as f64)));
     }
-    q.push(("version", format!("VIctory S {VERSION} on Neo ({})", if p.packaged { "downloaded package" } else { "built from source" })));
+    q.push(("version", format!("VIctory S {VERSION} ({})", if p.packaged { "downloaded package" } else { "built from source" })));
     if let Ok(r) = Reglages::load(p) {
         let prof = settings::profile(&r, &hw);
         q.push(("profil", profile_text(&prof, &s, &r, r.dlss_dir_ok(&s.str("dlss_dir")))));

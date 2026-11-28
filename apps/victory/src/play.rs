@@ -512,7 +512,7 @@ fn log_file(logs: &Path) -> Result<PathBuf> {
 
 /// The start of the built-in launcher's log names (scripts\play-foxhound.ps1's
 /// are `victory-nvidia-<date>-<time>.log`, kept apart from these).
-const LOG_PREFIX: &str = "victory-nvidia-play-";
+const LOG_PREFIX: &str = "victory-play-";
 
 /// Runs the fetcher: NVIDIA's files from NVIDIA's GitHub into `to`.
 fn fetch(to: &Path) -> Result<()> {
