@@ -1967,11 +1967,23 @@ pub(crate) static PLACED_TEXTURE_SLOTS: std::sync::atomic::AtomicU64 = std::sync
 pub(crate) static OBJECT_TEXTURE_SLOTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Bytes per element and typed integer format bits of a buffer view, decoded
-/// in a single pass over the view descriptor; `(None, 0)` if not a buffer view.
+/// in a single pass over the view descriptor; `(None, 0)` if not a buffer view
+/// (`(None, kind)` for a texture UAV of an integer format).
 fn view_stride_and_kind(view: &View) -> (Option<u32>, u32) {
-    use victory_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
     let Some((stride, raw, format)) = view_elements(view) else {
-        return (None, 0);
+        // A texture UAV with a format of its own (dimension not buffer, not
+        // unknown): no stride, its integer kind alone, so that
+        // `VICTORY_NAN_SCRUB` leaves its image stores alone. A view without
+        // a description takes its texture's format and stays unmarked.
+        let format = match view {
+            View::Unordered(_, _, Some(d)) if d[1] > 1 => uav_desc(d).Format.0 as u32,
+            View::Placed(true, resource, d) if resource[0] != 1 && d[1] > 1 => match d[..10].try_into() {
+                Ok(words) => uav_desc(words).Format.0 as u32,
+                Err(_) => return (None, 0),
+            },
+            _ => return (None, 0),
+        };
+        return (None, integer_kind(format));
     };
     let bytes = if stride > 0 {
         stride
@@ -1980,16 +1992,18 @@ fn view_stride_and_kind(view: &View) -> (Option<u32>, u32) {
     } else {
         crate::resource::element(format).map_or(0, |(bytes, _)| bytes as u32)
     };
-    let kind = if stride == 0 && !raw {
-        match format {
-            3 | 7 | 12 | 17 | 25 | 30 | 36 | 42 | 50 | 57 | 62 => VIEW_INTEGER,
-            4 | 8 | 14 | 18 | 32 | 38 | 43 | 52 | 59 | 64 => VIEW_INTEGER | VIEW_SIGNED,
-            _ => 0,
-        }
-    } else {
-        0
-    };
+    let kind = if stride == 0 && !raw { integer_kind(format) } else { 0 };
     (Some(bytes), kind)
+}
+
+/// The [`victory_shader::emit::VIEW_INTEGER`] bits of a DXGI format.
+fn integer_kind(format: u32) -> u32 {
+    use victory_shader::emit::{VIEW_INTEGER, VIEW_SIGNED};
+    match format {
+        3 | 7 | 12 | 17 | 25 | 30 | 36 | 42 | 50 | 57 | 62 => VIEW_INTEGER,
+        4 | 8 | 14 | 18 | 32 | 38 | 43 | 52 | 59 | 64 => VIEW_INTEGER | VIEW_SIGNED,
+        _ => 0,
+    }
 }
 
 /// Packed [`victory_shader::emit::SLOT_STRIDES`] word for `view`.
@@ -6650,6 +6664,14 @@ mod tests {
         assert_eq!(view_kind(&uav(39, 0, 1)), 0, "raw");
         assert_eq!(view_kind(&uav(0, 16, 0)), 0, "structured");
         assert_eq!(view_stride(&uav(12, 0, 0)), Some(8));
+        // Texture UAVs (dimension 4, 2D) too, for `VICTORY_NAN_SCRUB`; they
+        // have no stride. A view without a description stays unmarked.
+        let texture = |format| View::Unordered(0, 0, Some([format, 4, 0, 0, 0, 0, 0, 0, 0, 0]));
+        assert_eq!(view_kind(&texture(42)), VIEW_INTEGER, "R32_UINT texture");
+        assert_eq!(view_kind(&texture(4)), VIEW_INTEGER | VIEW_SIGNED, "R32G32B32A32_SINT texture");
+        assert_eq!(view_kind(&texture(2)), 0, "R32G32B32A32_FLOAT texture");
+        assert_eq!(view_stride(&texture(42)), None);
+        assert_eq!(view_kind(&View::Unordered(0, 0, None)), 0);
     }
 
     /// What may stand for a texture that is not there yet: one of its kind in
