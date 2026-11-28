@@ -440,6 +440,19 @@ fn main() -> Result<()> {
         // (Read before `prepare` clears the `VICTORY_...` variables: the menu's restart sets it.)
         let preload = options.preload || std::env::var_os("VICTORY_PRELOAD").is_some_and(|v| v == "1");
         let done = play::prepare(options).and_then(|ready| {
+            // VIctory S's launcher: the preparation alone, with this start's settings.
+            if let Some(what) = options.prepare.as_deref() {
+                victory_core::logging::init("info");
+                let folder = ready.exe.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+                if what != "pipelines" {
+                    translate::precompile(vec![folder], options.jobs)?;
+                }
+                if what != "shaders" {
+                    warm::run(options.jobs, None, false, false, None)?;
+                    warm::into_library(options.jobs)?;
+                }
+                return Ok(());
+            }
             if preload {
                 play::preload(&ready.exe);
             }

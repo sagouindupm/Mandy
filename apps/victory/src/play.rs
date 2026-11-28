@@ -233,6 +233,16 @@ pub(crate) struct Play {
     /// F1 menu's "PRELOAD SHADERS" does): a while, maybe long.
     #[arg(long)]
     pub(crate) preload: bool,
+    /// Prepare with this start's settings and do not start the title (the
+    /// VIctory S launcher's preparation steps): `shaders` translates every
+    /// shader of the title's folder (`victory shaders`), `pipelines` makes
+    /// the pipelines earlier runs wrote down and stores those of the start
+    /// (`victory warm`, as a preload does), `all` both.
+    #[arg(long, value_parser = ["shaders", "pipelines", "all"])]
+    pub(crate) prepare: Option<String>,
+    /// Threads and processes for `--prepare` (default: each step's own).
+    #[arg(long)]
+    pub(crate) jobs: Option<usize>,
 }
 
 /// What a preload is, said before it begins.
@@ -1072,6 +1082,8 @@ mod tests {
             fps: 1000,
             more: Vec::new(),
             preload: false,
+            prepare: None,
+            jobs: None,
         }
     }
 
