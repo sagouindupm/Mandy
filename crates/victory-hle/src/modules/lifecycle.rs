@@ -555,6 +555,8 @@ extern "system" fn window_proc(
             }
         }
         wm::WM_SETFOCUS | wm::WM_MOVE | wm::WM_SIZE => capture_mouse(hwnd, true),
+        // The PC layout's wheel (`gameinput::keymap`).
+        wm::WM_MOUSEWHEEL => super::gameinput::wheel((wparam >> 16) as u16 as i16),
         _ => {}
     }
     // A user close (close button, Alt+F4, window or taskbar menu); a

@@ -1,9 +1,11 @@
 //! `gameinput.dll`: input devices from the host. Gamepads come from XInput
 //! (host slots 0-3) and, in the slots XInput leaves empty, from HID
 //! ([`playstation`]: DualShock 4, DualSense, DualSense Edge); while none is
-//! connected, the keyboard drives one
-//! stand-in gamepad (`FALLBACK_BUTTONS`). The keyboard is a device of its own
-//! too. A poll thread turns host state into readings (a new one per change)
+//! connected, the keyboard and the mouse drive one stand-in gamepad, by
+//! Sagouindupm | VIctory's PC layout with an on-foot and a driving mode
+//! ([`keymap`]; `VICTORY_KEYMAP=neo`: the stand-in of before,
+//! `FALLBACK_BUTTONS` and `VICTORY_PAD_KEYS`). The keyboard is a device of
+//! its own too. A poll thread turns host state into readings (a new one per change)
 //! and runs device callbacks on connect and disconnect.
 #![allow(non_snake_case)]
 // Title code calls these through the objects, passing pointers the real API
@@ -27,6 +29,15 @@ use crate::{HleExport, HleModule};
 // PS4 pads (DualShock 4) and rumble from FrancescoGelosoEterea/VIscosity (d8db7a0).
 #[cfg(any(windows, test))]
 mod playstation;
+
+// Sagouindupm | VIctory's keyboard and mouse layout (sagouindupm/Mandy
+// 810ab188 and ed18aa90).
+mod keymap;
+use keymap::{Controls, Input, Keymap, Wheel};
+
+/// How far the left stick goes while the walk key (X on foot, [`keymap`])
+/// is held: half a push.
+const WALK_SPEED: f32 = 0.5;
 
 /// Stops the motors of the PlayStation pads read over HID, before the
 /// process ends (XInput pads stop by themselves when it does).
@@ -210,6 +221,111 @@ trait Source: Send {
     fn keys(&mut self) -> Vec<KeyState>;
     /// Motor speeds: low frequency (left), high frequency (right).
     fn rumble(&mut self, slot: usize, low: u16, high: u16);
+    /// Mouse wheel notches since the last poll (away from the player
+    /// positive), while the mouse is captured.
+    fn wheel(&mut self) -> i32 {
+        0
+    }
+}
+
+/// The letter a key stands for in the PC layout ([`keymap`]): by default the
+/// letter printed at that place on a US (QWERTY) keyboard, from the scan
+/// code, so that W/A/S/D and the other keys are at the same places on an
+/// AZERTY or QWERTZ keyboard (Z/Q/S/D there). `VICTORY_KEYBOARD=letters`:
+/// the letter the layout gives the key instead. Scripted keys keep their
+/// letter.
+fn key_at(k: &KeyState) -> u8 {
+    static LETTERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let letters =
+        *LETTERS.get_or_init(|| std::env::var("VICTORY_KEYBOARD").is_ok_and(|v| v.eq_ignore_ascii_case("letters")));
+    if letters || k.scan_code > 0xFF {
+        return k.virtual_key;
+    }
+    us_letter(k.scan_code as u8).unwrap_or(k.virtual_key)
+}
+
+/// The letter at a scan code's place on a US keyboard.
+fn us_letter(scan: u8) -> Option<u8> {
+    const ROWS: [(u8, &[u8]); 3] = [(0x10, b"QWERTYUIOP"), (0x1E, b"ASDFGHJKL"), (0x2C, b"ZXCVBNM")];
+    ROWS.iter().find_map(|&(first, row)| {
+        let i = scan.checked_sub(first)? as usize;
+        row.get(i).copied()
+    })
+}
+
+/// The inputs of the layout ([`keymap`]) held now: `keys` by their place
+/// ([`key_at`]) and the mouse's `buttons` (bits, as the mouse reading has
+/// them: only while it is captured).
+fn held(keys: &[KeyState], buttons: u32) -> Vec<Input> {
+    let mut held: Vec<Input> = keys.iter().map(|k| Input::from(key_at(k))).collect();
+    held.extend((0..5).filter(|bit| buttons & (1 << bit) != 0).map(|bit| keymap::MOUSE_BUTTON + bit as Input));
+    held
+}
+
+/// The PC layout's keyboard and mouse ([`keymap`]), unless
+/// `VICTORY_KEYMAP=neo` asks for the stand-in of before.
+fn pc_layout() -> Option<&'static Keymap> {
+    let neo = std::env::var("VICTORY_KEYMAP").is_ok_and(|v| v.trim().eq_ignore_ascii_case("neo"));
+    (!neo).then(keymap::from_env)
+}
+
+/// Wheel turns (`WM_MOUSEWHEEL`, 120 a notch) not taken yet.
+static WHEEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// The title window's procedure saw the wheel turn by `delta` (120 a notch,
+/// away from the player positive): counted while the mouse is captured.
+pub(crate) fn wheel(delta: i16) {
+    if super::lifecycle::enabled("VICTORY_MOUSE_CAPTURE") {
+        WHEEL.fetch_add(i32::from(delta), Ordering::Relaxed);
+    }
+}
+
+/// Whole notches turned since the last call; the rest waits.
+#[cfg(windows)]
+fn take_wheel() -> i32 {
+    let mut notches = 0;
+    let _ = WHEEL.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |turned| {
+        notches = turned / 120;
+        Some(turned - notches * 120)
+    });
+    notches
+}
+
+/// The mouse as the stand-in pad's right stick in the PC layout, as
+/// Sagouindupm | VIctory has it: the stick follows the mouse's speed,
+/// averaged over ~80 ms so that a frame of the title sees the motion of the
+/// polls since the last. `VICTORY_MOUSE_LOOK=<gain>` (stick per pixel per
+/// 8 ms poll, 0.15; 0: off), `VICTORY_MOUSE_INVERT=1`: up looks down.
+#[derive(Clone, Copy, Debug, Default)]
+struct PcLook {
+    last: Option<(i64, i64)>,
+    x: f32,
+    y: f32,
+}
+
+impl PcLook {
+    fn moved(&mut self, mouse: Option<&MouseState>) -> PadState {
+        static GAIN: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+        let (gain, invert) = *GAIN.get_or_init(|| {
+            let gain = std::env::var("VICTORY_MOUSE_LOOK").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0.15f32);
+            let invert = if std::env::var("VICTORY_MOUSE_INVERT").is_ok_and(|v| v == "1") { -1.0 } else { 1.0 };
+            (gain.max(0.0), invert)
+        });
+        let (dx, dy) = match (self.last, mouse) {
+            (Some((x, y)), Some(m)) => (m.position_x - x, m.position_y - y),
+            _ => (0, 0),
+        };
+        self.last = mouse.map(|m| (m.position_x, m.position_y));
+        // A jump (the position reset when the mouse was freed) is no motion.
+        let (dx, dy) = if dx.abs() > 400 || dy.abs() > 400 { (0, 0) } else { (dx, dy) };
+        const ALPHA: f32 = 0.1;
+        self.x += ALPHA * ((dx as f32 * gain).clamp(-1.0, 1.0) - self.x);
+        self.y += ALPHA * ((-(dy as f32) * gain * invert).clamp(-1.0, 1.0) - self.y);
+        if gain == 0.0 || (self.x.abs() < 0.02 && self.y.abs() < 0.02) {
+            return PadState::default();
+        }
+        PadState { right_x: self.x.clamp(-1.0, 1.0), right_y: self.y.clamp(-1.0, 1.0), ..PadState::default() }
+    }
 }
 
 /// What a key of the stand-in pad is, where a start says so.
@@ -748,6 +864,13 @@ struct State {
     running: Vec<(u64, ThreadId)>,
     /// The mouse as the stand-in pad's stick ([`Look`]).
     look: MouseLook,
+    /// The PC layout, its mode and the wheel ([`keymap`]); `None`: the
+    /// stand-in of before (`VICTORY_KEYMAP=neo`).
+    controls: Option<Controls>,
+    /// The mouse as the right stick in the PC layout ([`PcLook`]).
+    pc_look: PcLook,
+    /// The first key of the run was pressed (its note said V is there).
+    hinted: bool,
 }
 
 pub struct Hub {
@@ -796,6 +919,9 @@ impl Hub {
                 pending: Vec::new(),
                 running: Vec::new(),
                 look: MouseLook::default(),
+                controls: Some(Controls::new(pc_map(), Wheel::from_env(POLL))),
+                pc_look: PcLook::default(),
+                hinted: false,
             }),
             returned: Condvar::new(),
         }));
@@ -812,6 +938,7 @@ impl Hub {
     /// A hub over the host's input, polled from now on.
     fn start(source: Box<dyn Source>) -> &'static Hub {
         let hub = Hub::new(source, one_pad());
+        hub.state().controls = pc_layout().map(|map| Controls::new(map, Wheel::from_env(POLL)));
         hub.poll();
         std::thread::spawn(move || {
             loop {
@@ -828,12 +955,14 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
-        let (pads, keys, mouse) = {
+        let (pads, keys, mouse, wheel) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            (pads, source.keys(), source.mouse())
+            let keys = source.keys();
+            let mouse = source.mouse();
+            (pads, keys, mouse, source.wheel())
         };
-        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
+        let events = self.state().poll(&self.devices, self.one_pad, pads, (keys, wheel), mouse);
         self.deliver(events);
     }
 
@@ -878,15 +1007,36 @@ impl State {
         devices: &[Device; DEVICES],
         one_pad: bool,
         pads: [Option<PadState>; PADS],
-        keys: Vec<KeyState>,
+        (keys, wheel): (Vec<KeyState>, i32),
         mouse: Option<MouseState>,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
-        let looked = look().map_or_else(PadState::default, |l| self.look.pad(&l, mouse.as_ref(), now));
+        let stand_in = match self.controls.as_mut() {
+            // The PC layout: keys, mouse buttons and wheel by the mode's table,
+            // the mouse's motion the right stick.
+            Some(controls) => {
+                let (pad, changed) = controls.pad(&held(&keys, mouse.map_or(0, |m| m.buttons)), wheel);
+                if let Some(mode) = changed {
+                    tracing::info!("keyboard: {} (F or V)", mode.note());
+                    victory_gpu::caption_note::show(mode.note());
+                    self.hinted = true;
+                } else if !self.hinted && !keys.is_empty() {
+                    // A mission may begin in a vehicle (the boat) with the
+                    // layout on foot: the first key says V is there.
+                    self.hinted = true;
+                    victory_gpu::caption_note::show(format!("{}  (in a vehicle? V)", controls.mode.note()));
+                }
+                merged(pad, self.pc_look.moved(mouse.as_ref()))
+            }
+            None => {
+                let looked = look().map_or_else(PadState::default, |l| self.look.pad(&l, mouse.as_ref(), now));
+                merged(fallback(&keys), looked)
+            }
+        };
         self.update(devices, MOUSE, mouse.map(Value::Mouse), now, &mut events);
         if one_pad {
-            let pad = pads.into_iter().flatten().fold(merged(fallback(&keys), looked), merged);
+            let pad = pads.into_iter().flatten().fold(stand_in, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             return events;
@@ -895,7 +1045,7 @@ impl State {
         for (slot, pad) in pads.into_iter().enumerate() {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
-        let fallback = (!any_pad).then(|| Value::Pad(merged(fallback(&keys), looked)));
+        let fallback = (!any_pad).then_some(Value::Pad(stand_in));
         self.update(devices, FALLBACK, fallback, now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
@@ -945,6 +1095,13 @@ impl State {
             );
         }
     }
+}
+
+/// The built-in PC layout, for hubs that do not read `VICTORY_KEYMAP`
+/// (tests); [`Hub::start`] puts the asked one in.
+fn pc_map() -> &'static Keymap {
+    static MAP: LazyLock<Keymap> = LazyLock::new(Keymap::pc);
+    &MAP
 }
 
 #[cfg(windows)]
@@ -1710,7 +1867,10 @@ mod host {
             // to the pad (the title's start screen) saw nothing.
             if slot == 0 {
                 for vk in scripted() {
-                    if let Some(&(_, button)) = super::FALLBACK_BUTTONS.iter().find(|(key, _)| *key == vk) {
+                    // By the PC layout's on-foot buttons where it is on.
+                    if let Some(map) = super::pc_layout() {
+                        pad.buttons |= map.buttons(super::keymap::Mode::Foot, super::Input::from(vk));
+                    } else if let Some(&(_, button)) = super::FALLBACK_BUTTONS.iter().find(|(key, _)| *key == vk) {
                         pad.buttons |= button;
                     }
                 }
@@ -1750,6 +1910,10 @@ mod host {
                     ..Default::default()
                 })
                 .collect()
+        }
+
+        fn wheel(&mut self) -> i32 {
+            super::take_wheel()
         }
 
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
@@ -2422,14 +2586,15 @@ mod tests {
         assert_eq!(got[..4], keys[..]);
         release(r);
 
+        // The PC layout ([`keymap`]), on foot: W forward, Enter A, L the
+        // right stick, C a press of it.
         let r = current(hub, GAMEPAD_KIND, FALLBACK).unwrap();
         assert_eq!(
             pad(r),
             PadState {
-                buttons: A,
+                buttons: A | RIGHT_STICK,
                 left_y: 1.0,
                 right_x: 1.0,
-                right_trigger: 1.0,
                 ..Default::default()
             }
         );
