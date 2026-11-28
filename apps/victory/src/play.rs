@@ -328,7 +328,8 @@ fn fidelityfx_dir(here: &Path) -> Option<PathBuf> {
     named.into_iter().chain(ours).chain(beside).find(|d| has_fsr(d))
 }
 
-/// The lines `NAME=value` of the menu's file.
+/// The lines `NAME=value` of the menu's file (the tests' way to give saved settings).
+#[cfg(test)]
 fn parse_menu(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|l| l.split_once('='))
@@ -440,8 +441,13 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             s.insert(k.clone(), v.clone());
         }
     }
+    // `--set K=` (empty): K unset, as the menu's file had it.
     for (k, v) in o.more.iter().filter_map(|m| m.split_once('=')) {
-        s.insert(k.trim().to_owned(), v.trim().to_owned());
+        if v.trim().is_empty() {
+            s.remove(k.trim());
+        } else {
+            s.insert(k.trim().to_owned(), v.trim().to_owned());
+        }
     }
     // For the menu: what it shows as the current choices.
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
@@ -879,18 +885,6 @@ fn mod_dlls(here: &Path) -> Vec<String> {
     NAMES.iter().filter(|n| here.join(n).is_file()).map(|n| (*n).to_owned()).collect()
 }
 
-/// How long the first start of a new victory.exe plays before it restarts,
-/// counted from the first frame of the game's world (100 draws or more).
-const WARMUP_SECONDS: u32 = 10;
-
-/// The file that says this victory.exe (its bytes) had its warm-up start:
-/// `%LOCALAPPDATA%\victory\warmed\<hash>`. `None`: the exe could not be read.
-fn warmup_mark(home: &Path, program: &Path) -> Option<PathBuf> {
-    let bytes = std::fs::read(program).ok()?;
-    let hash = blake3::hash(&bytes).to_hex();
-    Some(home.join("warmed").join(&hash.as_str()[..16]))
-}
-
 /// What a start needs once its settings are in the environment.
 pub(crate) struct Ready {
     pub(crate) exe: PathBuf,
@@ -922,7 +916,9 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     let home = home()?;
     std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
     let menu_file = home.join("victory-settings.txt");
-    let menu = parse_menu(&std::fs::read_to_string(&menu_file).unwrap_or_default());
+    // VIctory S: no settings menu in the game; the settings are the command
+    // line's alone (the launcher's), whatever an earlier build saved there.
+    let menu: Vec<(String, String)> = Vec::new();
     let picked = menu.iter().rev().find(|(k, _)| k == "VICTORY_MENU_DLSS").map(|(_, v)| v.as_str());
     if picked.unwrap_or(o.dlss.as_str()) != "off" && streamline_dir(&here).is_none() {
         offer_dlss(picked.is_some_and(|d| DLSS_MODES.contains(&d)));
@@ -973,21 +969,8 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     {
         s.insert("VICTORY_MFG_UNLOCKER_DLL".to_owned(), dll.to_string_lossy().into_owned());
     }
-    // The first start of this victory.exe (no mark for its bytes yet): the game plays a little
-    // and starts again by itself (crates\victory-gpu\src\host\menu.rs, `warmup`), since a new
-    // exe's first run stays at about 14 fps. `--set VICTORY_WARMUP_RESTART=0`: not done.
-    // Only with DLSS Frame Generation ready or on: its swap chain (Streamline's) is what held
-    // a first run at 14 fps (#515, #574); without it a first run plays at full speed.
-    if !s.contains_key("VICTORY_WARMUP_RESTART")
-        && s.get("VICTORY_FRAMEGEN").is_some_and(|v| v == "1")
-        && let Some(mark) = warmup_mark(&home, &program)
-        && !mark.exists()
-    {
-        println!("First start of this version of victory.exe: the game restarts by itself {WARMUP_SECONDS} seconds after it");
-        println!("loads into the game (press A at the title screen), once (a new version's first run otherwise stays at about 14 fps).");
-        s.insert("VICTORY_WARMUP_RESTART".to_owned(), WARMUP_SECONDS.to_string());
-        s.insert("VICTORY_WARMUP_MARK".to_owned(), mark.to_string_lossy().into_owned());
-    }
+    // (VIctory S: no warm-up restart, which was the settings menu's: the
+    // launcher prepares the shaders and pipelines before the first start.)
     // Where the menu saves, and how it starts the title again: with this start's options.
     s.insert("VICTORY_MENU_FILE".to_owned(), menu_file.to_string_lossy().into_owned());
     s.insert("VICTORY_MENU_PLAY".to_owned(), program.to_string_lossy().into_owned());

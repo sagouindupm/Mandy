@@ -328,8 +328,8 @@ enum Command {
     },
     /// Play: the title with this fork's settings, as a start with no
     /// command at all does (a double click on the program beside the
-    /// title's `game_scarlett_master.exe`). F1 in the game is the settings
-    /// menu, F3 the stats panel.
+    /// title's `game_scarlett_master.exe`). The settings are the command
+    /// line's (VIctory S.exe, the launcher, gives them).
     #[cfg(windows)]
     Play(play::Play),
     /// Fetch NVIDIA's DLSS and frame generation files from NVIDIA's GitHub
