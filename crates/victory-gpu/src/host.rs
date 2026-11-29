@@ -3836,7 +3836,6 @@ pub(crate) mod aside;
 pub(crate) mod awake;
 mod card_steps;
 pub(crate) mod indirects;
-mod panel;
 mod place;
 pub(crate) mod rec;
 mod send;
@@ -8821,8 +8820,6 @@ struct Presenter {
     hwnd: HWND,
     meter: Meter,
     composer: Option<crate::compose::Composer>,
-    /// The numbers panel (F3), available in every build.
-    panel: panel::Panel,
 }
 
 /// The frame rate, shown in the window's caption every second and logged
@@ -8850,11 +8847,6 @@ impl Meter {
             logged: now,
             caption: None,
         }
-    }
-
-    /// Whether the next frame counted makes the frame-rate line.
-    fn line_due(&self) -> bool {
-        self.since.elapsed() >= std::time::Duration::from_secs(1)
     }
 
     /// Counts a presented frame.
@@ -9113,9 +9105,14 @@ impl Meter {
             buffer.truncate(n.max(0) as usize);
             self.caption = Some(buffer);
         }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        if self.caption.is_none() {
+            return;
+        }
+        let _ = draws;
+        // Our own text in place of the title's, and our colours on the bar.
+        paint_caption(hwnd.0 as usize);
+        let text = format!("{CAPTION} {fps:.0} fps {ms:.1} ms");
+        let mut text: Vec<u16> = text.encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and
@@ -9379,7 +9376,8 @@ impl Host {
             } else {
                 crate::popwatch::take(&self.device, list, texture)
             };
-            p.panel.draw(self, copy, &back, (width, height), format);
+            // (Nothing of ours is drawn over the title's picture: the stats
+            // panel is gone; the window's title says the frame rate.)
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -9427,7 +9425,6 @@ impl Host {
             let mut showing = crate::timeline::span("the host's Present");
             let _ = p.swap_chain.Present(0, DXGI_PRESENT(0));
             showing.next("the frame meter");
-            p.panel.frame(p.meter.line_due());
             p.meter.frame(p.hwnd);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -9481,7 +9478,6 @@ impl Host {
                 hwnd,
                 meter: Meter::new(),
                 composer: None,
-                panel: panel::Panel::new(),
             })
         }
     }
@@ -9990,7 +9986,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("VIctory"),
+            w!("Sagouindupm | VIctory"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -10849,3 +10845,26 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
     }
 }
 
+/// The window's title, before the frame rate.
+pub const CAPTION: &str = "Sagouindupm | VIctory";
+
+/// The title bar in pink (#FF3C78) with white text (DWM attributes, Windows
+/// 11 build 22000 and later; older systems ignore them). Once per window.
+pub fn paint_caption(hwnd: usize) {
+    static PAINTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if hwnd == 0 || PAINTED.swap(hwnd, Ordering::Relaxed) == hwnd {
+        return;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+    // COLORREF is 0x00BBGGRR.
+    const CAPTION_COLOR: u32 = 0x0078_3CFF; // #FF3C78, DWMWA_CAPTION_COLOR (35)
+    const BORDER_COLOR: u32 = 0x0078_3CFF; // DWMWA_BORDER_COLOR (34)
+    const TEXT_COLOR: u32 = 0x00FF_FFFF; // white, DWMWA_TEXT_COLOR (36)
+    for (attribute, colour) in [(35u32, CAPTION_COLOR), (34, BORDER_COLOR), (36, TEXT_COLOR)] {
+        // SAFETY: a window handle and a 4-byte value.
+        unsafe { DwmSetWindowAttribute(hwnd as isize, attribute, (&raw const colour).cast(), 4) };
+    }
+}

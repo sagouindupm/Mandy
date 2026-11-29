@@ -111,6 +111,9 @@ pub extern "system" fn CreateWindowExW(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
+    // A top-level window carries our name, not the title's.
+    let ours: Vec<u16> = victory_gpu::CAPTION.encode_utf16().chain([0]).collect();
+    let name = if parent.is_null() { ours.as_ptr() } else { name };
     // SAFETY: the title's own arguments, forwarded (the size fitted).
     let hwnd = unsafe {
         wm::CreateWindowExW(
@@ -118,6 +121,9 @@ pub extern "system" fn CreateWindowExW(
         )
     };
     hook(hwnd);
+    if parent.is_null() {
+        victory_gpu::paint_caption(hwnd as usize);
+    }
     hwnd
 }
 
@@ -137,6 +143,9 @@ pub extern "system" fn CreateWindowExA(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
+    // A top-level window carries our name, not the title's.
+    let ours = std::ffi::CString::new(victory_gpu::CAPTION).unwrap_or_default();
+    let name = if parent.is_null() { ours.as_ptr().cast() } else { name };
     // SAFETY: the title's own arguments, forwarded (the size fitted).
     let hwnd = unsafe {
         wm::CreateWindowExA(
@@ -144,6 +153,9 @@ pub extern "system" fn CreateWindowExA(
         )
     };
     hook(hwnd);
+    if parent.is_null() {
+        victory_gpu::paint_caption(hwnd as usize);
+    }
     hwnd
 }
 
