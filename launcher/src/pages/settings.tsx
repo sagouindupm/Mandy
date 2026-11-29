@@ -401,6 +401,31 @@ function MouseCard({ ctx }: { ctx: Ctx }) {
   )
 }
 
+/** The game window fills the screen from the start (« plein_ecran »: VICTORY_FULLSCREEN); F11 or Alt+Enter in game. */
+function FullscreenCard({ ctx }: { ctx: Ctx }) {
+  const { t } = useI18n()
+  const on = ctx.snap.settings.pleinEcran
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-6">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex items-center gap-3">
+            <CardTitle>{t("settings.fullscreen")}</CardTitle>
+            <StateBadge level={on ? "ok" : "info"} label={on ? t("settings.option.on") : t("settings.option.off")} />
+          </div>
+          <CardDescription>{t("settings.fullscreen.desc")}</CardDescription>
+        </div>
+        <Switch
+          checked={on}
+          onCheckedChange={(v) => ctx.setOption("plein_ecran", v)}
+          disabled={ctx.running === "play"}
+          aria-label={t("settings.fullscreen")}
+        />
+      </div>
+    </Card>
+  )
+}
+
 /** Keys by their place on a US keyboard (AZERTY/QWERTZ automatic) or by their printed letter (« clavier_lettres » in
  * lanceur.json: VICTORY_KEYBOARD=letters, « controles » in series-s/reglages.json). */
 function KeyboardCard({ ctx }: { ctx: Ctx }) {
@@ -576,6 +601,7 @@ export function SettingsPage({ ctx }: { ctx: Ctx }) {
       <div className="grid grid-cols-2 gap-6">
         <FramegenCard ctx={ctx} />
         <MouseCard ctx={ctx} />
+        <FullscreenCard ctx={ctx} />
       </div>
 
       <KeyboardCard ctx={ctx} />

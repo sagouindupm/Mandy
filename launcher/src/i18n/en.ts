@@ -301,6 +301,8 @@ export const en = {
   "settings.framegen.amdMissing": "Not there yet: fetched from AMD's GitHub (~30 MB, AMD's licence).",
   "settings.framegen.amdGet": "Get AMD's files",
   "settings.framegen.needsDlss": "DLSS is off: frame generation stays off until DLSS runs.",
+  "settings.fullscreen": "Full screen",
+  "settings.fullscreen.desc": "The game fills the screen from the start. In game, F11 or Alt+Enter switches between full screen and a window (VIctory S).",
   "settings.mouse": "Mouse capture",
   "settings.mouse.desc": "The game window keeps the mouse while it is in front: the mouse turns the camera, its buttons aim and fire. F2 or Alt+Tab frees it, a click in the picture takes it back; the title bar always works.",
   "settings.applied.line": "Command line",

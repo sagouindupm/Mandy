@@ -27,6 +27,8 @@ export type Settings = {
   /** Keys by their printed letter (off by default) and the mouse captured by the game window (on by default). */
   clavierLettres: boolean
   captureSouris: boolean
+  /** The game window fills the screen from the start (« plein_ecran », off by default). */
+  pleinEcran: boolean
   /** victory play's options (lanceur.json): the console profile, the Series X picture, the cap, the light. */
   console: "series-s" | "series-x"
   resX: "1440" | "1080to1440" | "4k"
@@ -175,7 +177,7 @@ export type Facts = {
 }
 
 /** The on/off options of Settings, in lanceur.json. */
-export type OptionName = "framegen" | "clavier_lettres" | "capture_souris" | "pipelines_tous"
+export type OptionName = "framegen" | "clavier_lettres" | "capture_souris" | "pipelines_tous" | "plein_ecran"
 
 /** victory play's options in lanceur.json, each one of a few values (launcher/src-tauri/src/settings.rs, CHOICES). */
 export type ChoiceName = "console" | "res_x" | "dlss_mode" | "fg_type" | "fg_x" | "fps_cap" | "lumiere"

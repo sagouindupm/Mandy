@@ -300,6 +300,8 @@ export const fr: Dict = {
   "settings.framegen.amdMissing": "Pas encore là : récupérés sur le GitHub d'AMD (~30 Mo, licence AMD).",
   "settings.framegen.amdGet": "Récupérer les fichiers d'AMD",
   "settings.framegen.needsDlss": "DLSS est désactivé : la génération d'images reste désactivée tant que DLSS ne tourne pas.",
+  "settings.fullscreen": "Plein écran",
+  "settings.fullscreen.desc": "Le jeu remplit l'écran dès le lancement. En jeu, F11 ou Alt+Entrée passe du plein écran à une fenêtre (VIctory S).",
   "settings.mouse": "Capture de la souris",
   "settings.mouse.desc": "La fenêtre du jeu garde la souris tant qu'elle est au premier plan : la souris tourne la caméra, ses boutons visent et tirent. F2 ou Alt+Tab la libère, un clic dans l'image la reprend ; la barre de titre marche toujours.",
   "settings.applied.line": "Ligne de commande",

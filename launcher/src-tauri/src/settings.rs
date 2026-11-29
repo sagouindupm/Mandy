@@ -595,6 +595,10 @@ pub fn neo_plan_for(r: &Reglages, s: &Settings, hw: &Hardware, game_exe: &str, s
     let light = choice(s, "lumiere");
     put(&mut sets, &r.neo.variable_lumiere, if light == "off" { String::new() } else { light });
     put(&mut sets, &r.neo.variable_souris, if s0_bool(s, "capture_souris", true) { "1".into() } else { String::new() });
+    // Full screen from the start (F11 or Alt+Enter switches in game either way).
+    if s.bool("plein_ecran") {
+        put(&mut sets, "VICTORY_FULLSCREEN", "1".into());
+    }
     if s.bool("clavier_lettres") {
         put(&mut sets, &r.controles.variable_clavier, r.controles.valeur_lettres.clone());
     }

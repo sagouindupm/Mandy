@@ -259,6 +259,78 @@ fn fullscreen(hwnd: HWND, orig_w: i32, orig_h: i32) {
     }
 }
 
+/// The window's place and styles before F11 / Alt+Enter made it fill its screen.
+static WINDOWED: Mutex<Option<(u32, u32, RECT)>> = Mutex::new(None);
+
+/// F11 or Alt+Enter: the window fills the screen it is on (no frame, the picture's shape kept, black
+/// around it), or goes back to its frame and place. Also when the game started full screen
+/// (`VICTORY_FULLSCREEN`): back to a framed window in the middle of the screen.
+fn toggle_fullscreen(hwnd: HWND) {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    let mut saved = WINDOWED.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: the window this thread owns; plain style and placement calls.
+    unsafe {
+        let style = wm::GetWindowLongW(hwnd, wm::GWL_STYLE) as u32;
+        let ex = wm::GetWindowLongW(hwnd, wm::GWL_EXSTYLE) as u32;
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
+            return;
+        }
+        let screen = info.rcMonitor;
+        let (sw, sh) = (screen.right - screen.left, screen.bottom - screen.top);
+        let mut client = RECT::default();
+        wm::GetClientRect(hwnd, &mut client);
+        let (cw, ch) = (client.right - client.left, client.bottom - client.top);
+        if style & wm::WS_POPUP != 0 {
+            // Back to a frame: where it was, else a window of the picture's shape in the middle.
+            let (st, ex0, place) = saved.take().unwrap_or_else(|| {
+                let (w, h) = (sw * 3 / 4, sw * 3 / 4 * ch.max(1) / cw.max(1));
+                let x = screen.left + (sw - w) / 2;
+                let y = screen.top + (sh - h) / 2;
+                ((style & !wm::WS_POPUP) | wm::WS_OVERLAPPEDWINDOW, ex, RECT { left: x, top: y, right: x + w, bottom: y + h })
+            });
+            wm::SetWindowLongW(hwnd, wm::GWL_STYLE, st as i32);
+            wm::SetWindowLongW(hwnd, wm::GWL_EXSTYLE, ex0 as i32);
+            wm::SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                place.left,
+                place.top,
+                place.right - place.left,
+                place.bottom - place.top,
+                wm::SWP_FRAMECHANGED | wm::SWP_NOZORDER | wm::SWP_SHOWWINDOW,
+            );
+            tracing::info!("window: framed again (F11 / Alt+Enter)");
+        } else {
+            let mut place = RECT::default();
+            wm::GetWindowRect(hwnd, &mut place);
+            *saved = Some((style, ex, place));
+            let (x, y, w, h) = fullscreen_box(sw, sh, cw, ch, false);
+            wm::SetWindowLongW(hwnd, wm::GWL_STYLE, ((style & !wm::WS_OVERLAPPEDWINDOW) | wm::WS_POPUP) as i32);
+            wm::SetWindowLongW(
+                hwnd,
+                wm::GWL_EXSTYLE,
+                (ex & !(wm::WS_EX_CLIENTEDGE | wm::WS_EX_WINDOWEDGE | wm::WS_EX_DLGMODALFRAME | wm::WS_EX_STATICEDGE)) as i32,
+            );
+            wm::SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                screen.left + x,
+                screen.top + y,
+                w,
+                h,
+                wm::SWP_FRAMECHANGED | wm::SWP_NOZORDER | wm::SWP_SHOWWINDOW,
+            );
+            if w < sw || h < sh {
+                spawn_backdrop(hwnd, sw, sh);
+            }
+            tracing::info!(screen = ?(sw, sh), placed = ?(x, y, w, h), "window: full screen (F11 / Alt+Enter)");
+        }
+    }
+    drop(saved);
+    capture_mouse(hwnd, mouse_held_by(hwnd));
+}
+
 fn english_input() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
     if !enabled("VICTORY_IME_ENGLISH") {
@@ -581,6 +653,19 @@ extern "system" fn window_proc(
         wm::WM_LBUTTONDOWN | wm::WM_RBUTTONDOWN if !mouse_held_by(hwnd) => {
             MOUSE_FREED.store(false, Ordering::Relaxed);
             capture_mouse(hwnd, true);
+        }
+        // F11, or Alt+Enter (a system key: Alt is down), fills the screen or gives the frame back.
+        wm::WM_KEYDOWN if wparam == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F11 as usize
+            && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() =>
+        {
+            toggle_fullscreen(hwnd);
+            return 0;
+        }
+        wm::WM_SYSKEYDOWN if wparam == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN as usize
+            && lparam & (1 << 30) == 0 && unsafe { wm::GetParent(hwnd) }.is_null() =>
+        {
+            toggle_fullscreen(hwnd);
+            return 0;
         }
         // F2 lets the mouse go or takes it back.
         wm::WM_KEYDOWN if wparam == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F2 as usize && lparam & (1 << 30) == 0 => {

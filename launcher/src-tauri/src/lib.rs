@@ -86,6 +86,8 @@ struct SettingsView {
     clavier_lettres: bool,
     /// The mouse captured by the game window (« capture_souris », on by default).
     capture_souris: bool,
+    /// The game window fills the screen from the start (« plein_ecran », off by default; F11 switches in game).
+    plein_ecran: bool,
     /// victory play's options: the console profile, the Series X picture, the frame-rate cap, the light estimate.
     console: String,
     res_x: String,
@@ -253,6 +255,7 @@ fn snapshot(app: State<'_, App>) -> Res<Snapshot> {
             fg_x: choice(&s, "fg_x"),
             clavier_lettres: s.bool("clavier_lettres"),
             capture_souris: !matches!(s.0.get("capture_souris"), Some(serde_json::Value::Bool(false))),
+            plein_ecran: s.bool("plein_ecran"),
             console: choice(&s, "console"),
             res_x: choice(&s, "res_x"),
             fps_cap: choice(&s, "fps_cap"),
@@ -482,7 +485,7 @@ fn set_choice(app: State<'_, App>, name: String, value: String) -> Res<()> {
 /// printed letter) and « capture_souris » (the mouse captured by the game window).
 #[tauri::command]
 fn set_option(app: State<'_, App>, name: String, on: bool) -> Res<()> {
-    if !["framegen", "clavier_lettres", "capture_souris", "pipelines_tous"].contains(&name.as_str()) {
+    if !["framegen", "clavier_lettres", "capture_souris", "pipelines_tous", "plein_ecran"].contains(&name.as_str()) {
         return Err(format!("Unknown option: {name}"));
     }
     let mut s = Settings::load(&app.paths);
