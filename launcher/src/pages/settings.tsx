@@ -33,14 +33,6 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
   if (snap.moteurs.length === 0) return null
   const cur = snap.moteur ?? snap.moteurs[0]
   const busy = ctx.running !== null
-  const pick = async (id: string) => {
-    try {
-      await api.setEngine(id)
-      await ctx.refresh()
-    } catch (e) {
-      toast.error(String(e))
-    }
-  }
   const check = async () => {
     setChecking(true)
     try {
@@ -76,14 +68,11 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-6">
-        <ChoiceRow
-          label={t("engine.pick")}
-          desc={resume(cur)}
-          value={cur.id}
-          onChange={pick}
-          disabled={busy}
-          items={snap.moteurs.map((m) => ({ value: m.id, label: m.nom }))}
-        />
+        <div className="flex flex-col gap-2">
+          <span className="label">{t("engine.pick")}</span>
+          <p className="text-[14px] font-semibold">{cur.nom}</p>
+          <p className="text-[12.5px] text-muted-foreground">{resume(cur)}</p>
+        </div>
         <ChoiceRow
           label={t("engine.pipelines")}
           desc={t("engine.pipelines.desc")}

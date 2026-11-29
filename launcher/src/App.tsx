@@ -1,6 +1,6 @@
 import * as React from "react"
 import { listen } from "@tauri-apps/api/event"
-import { BadgeCheck, CircleAlert, CircleCheck, FolderOpen, Gauge, Gem, Images, MessageSquareHeart, Rocket, Save, ScrollText } from "lucide-react"
+import { CircleAlert, CircleCheck, Feather, FolderOpen, Gauge, Gem, Images, MessageSquareHeart, Rocket, Save, Scale, ScrollText, Users } from "lucide-react"
 import { toast } from "sonner"
 
 import { useAsk } from "@/components/ask"
@@ -63,7 +63,7 @@ const MAX_LINES = 1500
 
 export default function App() {
   const i18n = useI18n()
-  const { t, msg, err, data } = i18n
+  const { t, msg, err, lang } = i18n
   // The event listeners below are set once: they read the language of now through this.
   const i18nRef = React.useRef(i18n)
   i18nRef.current = i18n
@@ -509,21 +509,25 @@ export default function App() {
         ? { color: "text-warning", ok: false, text: t("status.stepsLeft", { count: pending }) }
         : { color: "text-success", ok: true, text: t("status.ready") }
 
-  // Profiles in the sidebar: the Series S settings, alone or with a DLSS mode.
+  // Profiles in the sidebar: the engines (« moteurs » in reglages.json). DLSS and the picture are in Settings.
+  const engineIcons = [Gem, Users, Rocket, Scale, Feather]
   const profiles: Profile[] = snap
-    ? [
-        { id: "off", icon: BadgeCheck, name: t("profile.recommended") },
-        // DLSS: NVIDIA RTX cards only (hardware profile); the rows wait for the Streamline folder.
-        ...(snap.hardware && !snap.hardware.dlss ? [] : snap.dlssModes).map((m) => ({
-          id: m.id,
-          icon: m.id === "performance" ? Rocket : m.id === "balanced" ? Gauge : Gem,
-          name: data(`dlss.${m.id}.nom`, m.nom),
-          disabledWhy: snap.dlssOk ? undefined : t("profile.dlssNeedsFolder"),
-        })),
-      ]
+    ? snap.moteurs.map((m, k) => ({
+        id: m.id,
+        icon: engineIcons[k] ?? Gauge,
+        name: m.nom,
+        sub: lang === "fr" ? m.resume : m.resume_en || m.resume,
+      }))
     : []
-  const selected =
-    snap && snap.dlssOk && snap.hardware?.dlss !== false && snap.dlssModes.some((m) => m.id === snap.settings.dlssMode) ? snap.settings.dlssMode : "off"
+  const selected = snap?.moteur?.id ?? snap?.moteurs[0]?.id ?? ""
+  const pickEngine = async (id: string) => {
+    try {
+      await api.setEngine(id)
+      await refresh()
+    } catch (e) {
+      toast.error(String(e))
+    }
+  }
 
   const link = "uppercase transition-colors duration-200 hover:text-white"
 
@@ -535,7 +539,7 @@ export default function App() {
             snap={snap}
             profiles={profiles}
             selected={selected}
-            onSelect={(id) => running !== "play" && ctx.setMode(id)}
+            onSelect={(id) => running === null && pickEngine(id)}
             collapsed={collapsed}
             onCollapse={() => setCollapsed((c) => !c)}
             shortcuts={[

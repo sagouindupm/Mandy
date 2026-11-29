@@ -114,6 +114,8 @@ export function PlayPage({ ctx }: { ctx: Ctx }) {
           )}
         </div>
         <p className="mt-2 text-[12px] text-muted-foreground">
+          {snap.moteur?.nom ?? ""}
+          {" · "}
           {mode ? data(`dlss.${mode.id}.nom`, mode.nom) : t("play.recommended")}
           {" · "}
           {st.parties > 0 ? t("play.games", { count: st.parties }) : t("play.noGames")}

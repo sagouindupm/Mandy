@@ -255,7 +255,7 @@ export const en = {
   "settings.neo": "Console and picture",
   "engine.title": "Engine",
   "engine.desc": "Which build runs the game. Each one is a known build, compiled from its sources, in our window.",
-  "engine.pick": "Engine for the next game",
+  "engine.pick": "Engine (choose it in the left column)",
   "engine.source": "Built from commit {repo} of {date}",
   "engine.check": "Check for updates",
   "engine.checking": "Checking...",

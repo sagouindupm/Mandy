@@ -254,7 +254,7 @@ export const fr: Dict = {
   "settings.neo": "Console et image",
   "engine.title": "Moteur",
   "engine.desc": "Le build qui fait tourner le jeu. Chacun est un build connu, compilé depuis ses sources, dans notre fenêtre.",
-  "engine.pick": "Moteur de la prochaine partie",
+  "engine.pick": "Moteur (à choisir dans la colonne de gauche)",
   "engine.source": "Compilé depuis le commit {repo} du {date}",
   "engine.check": "Vérifier les mises à jour",
   "engine.checking": "Vérification…",

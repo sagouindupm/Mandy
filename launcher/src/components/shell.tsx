@@ -49,7 +49,7 @@ export function Backdrop({ files, mode }: { files: string[]; mode: "hero" | "dim
   )
 }
 
-export type Profile = { id: string; icon: LucideIcon; name: string; disabledWhy?: string }
+export type Profile = { id: string; icon: LucideIcon; name: string; sub?: string; disabledWhy?: string }
 
 export function Sidebar(props: {
   snap: Snapshot
@@ -93,8 +93,8 @@ export function Sidebar(props: {
                 </span>
                 {!collapsed && (
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-[13px] font-semibold">Series S</span>
-                    <span className="truncate text-[12px] text-muted-foreground">{p.name}</span>
+                    <span className="truncate text-[13px] font-semibold">{p.name}</span>
+                    <span className="truncate text-[12px] text-muted-foreground">{p.sub ?? "Series S"}</span>
                   </span>
                 )}
               </button>
@@ -104,7 +104,7 @@ export function Sidebar(props: {
                 <TooltipTrigger asChild>
                   <span className="block">{row}</span>
                 </TooltipTrigger>
-                <TooltipContent side="right">{p.disabledWhy ?? `Series S · ${p.name}`}</TooltipContent>
+                <TooltipContent side="right">{p.disabledWhy ?? (p.sub ? `${p.name} · ${p.sub}` : p.name)}</TooltipContent>
               </Tooltip>
             ) : (
               row
