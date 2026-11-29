@@ -235,7 +235,21 @@ pub(crate) struct Play {
     /// F1 menu's "PRELOAD SHADERS" does): a while, maybe long.
     #[arg(long)]
     pub(crate) preload: bool,
+    /// Prepare with this start's settings and do not start the title (the
+    /// launcher's preparation steps): `shaders` translates every shader of the
+    /// title's folder (`victory shaders`); `pipelines` builds the pipelines
+    /// earlier games used and stores them in the pipeline library (`victory
+    /// warm --used`, as a preload does); `every-pipeline` builds every
+    /// pipeline the cache knows (`victory warm`), then stores them likewise.
+    #[arg(long, value_parser = PREPARE_STEPS)]
+    pub(crate) prepare: Option<String>,
+    /// Threads and processes for `--prepare` (default: each step's own).
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+    pub(crate) jobs: Option<u64>,
 }
+
+/// What `--prepare` takes.
+const PREPARE_STEPS: [&str; 3] = ["shaders", "pipelines", "every-pipeline"];
 
 /// What a preload is, said before it begins.
 pub(crate) fn explain_preload() {
@@ -515,7 +529,12 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         if k.trim() == "VICTORY_TEXTURE_ROOM_PERCENT" {
             s.remove("VICTORY_FRAMEGEN_ROOM_RESERVE");
         }
-        s.insert(k.trim().to_owned(), v.trim().to_owned());
+        // `--set K=` (empty): K unset, built-in or not.
+        if v.trim().is_empty() {
+            s.remove(k.trim());
+        } else {
+            s.insert(k.trim().to_owned(), v.trim().to_owned());
+        }
     }
     // For the menu: what it shows as the current choices.
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
@@ -611,42 +630,6 @@ pub(crate) fn get_dlss() -> Result<()> {
     fetch(&to)
 }
 
-/// Asks once, at a start without NVIDIA's files, whether to fetch them.
-/// `picked`: DLSS was turned on in the F1 menu, which says they are fetched at
-/// the next start: they are, without asking, also after an earlier "no"
-/// (players who said no and later picked DLSS in F1 saw it turn off again at
-/// every start, #514).
-fn offer_dlss(picked: bool) {
-    let Ok(to) = nvidia_home() else { return };
-    if picked {
-        println!("DLSS was picked in the F1 menu: fetching NVIDIA's DLSS and frame generation files from");
-        println!("github.com/NVIDIA-RTX/Streamline (NVIDIA's own, under NVIDIA's licences; about 70 MB, once).");
-        let _ = std::fs::remove_file(to.join("declined"));
-        if let Err(e) = fetch(&to) {
-            println!("{e:#}");
-        }
-        return;
-    }
-    let declined = to.join("declined");
-    if declined.exists() || !std::io::stdin().is_terminal() {
-        println!("No NVIDIA files: running without DLSS and frame generation (`victory get-dlss` fetches them).");
-        return;
-    }
-    println!("NVIDIA's DLSS and frame generation files are not on this PC yet. They are NVIDIA's own,");
-    println!("under NVIDIA's licences, and come from github.com/NVIDIA-RTX/Streamline (about 70 MB, once).");
-    print!("Download them now? [Y/n] ");
-    let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    let _ = std::io::stdin().read_line(&mut answer);
-    if answer.trim().to_ascii_lowercase().starts_with('n') {
-        let _ = std::fs::create_dir_all(&to);
-        let _ = std::fs::write(&declined, "asked once; `victory get-dlss` fetches them\r\n");
-        println!("Not downloaded. `victory get-dlss` does it later; the title runs with its own upscaling.");
-    } else if let Err(e) = fetch(&to) {
-        println!("{e:#}");
-    }
-}
-
 /// Runs the AMD fetcher: AMD's FSR 3 files from AMD's GitHub into `to`.
 fn fetch_fsr(to: &Path) -> Result<()> {
     std::fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
@@ -674,35 +657,6 @@ pub(crate) fn get_fsr() -> Result<()> {
     fetch_fsr(&to)
 }
 
-/// Asks once, at a start that would use FSR 3 without AMD's files, whether to fetch them.
-fn offer_fsr(card: &str) {
-    let Ok(to) = amd_home() else { return };
-    let declined = to.join("declined");
-    if declined.exists() || !std::io::stdin().is_terminal() {
-        println!("No AMD FSR 3 files: frame generation stays off on this card (`victory get-fsr` fetches them).");
-        return;
-    }
-    if card.is_empty() {
-        println!("FSR 3 frame generation is chosen, and AMD's files for it are not on this PC yet.");
-    } else {
-        println!("This card ({card}) has no DLSS frame generation (it needs an RTX 40 or later), but AMD's");
-        println!("FSR 3 frame generation runs on it (2x). AMD's files for it are not on this PC yet.");
-    }
-    println!("They are AMD's own, under AMD's licence, and come from github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK");
-    println!("(about 30 MB, once).");
-    print!("Download them now? [Y/n] ");
-    let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    let _ = std::io::stdin().read_line(&mut answer);
-    if answer.trim().to_ascii_lowercase().starts_with('n') {
-        let _ = std::fs::create_dir_all(&to);
-        let _ = std::fs::write(&declined, "asked once; `victory get-fsr` fetches them\r\n");
-        println!("Not downloaded. `victory get-fsr` does it later; the title runs without frame generation.");
-    } else if let Err(e) = fetch_fsr(&to) {
-        println!("{e:#}");
-    }
-}
-
 /// `scripts\get-mfg-unlocker.ps1`, run by Windows PowerShell.
 const FETCH_MFG: &str = include_str!("../../../scripts/get-mfg-unlocker.ps1");
 
@@ -719,6 +673,7 @@ fn mfg_home() -> Result<PathBuf> {
 /// runs, DLSS Frame Generation only with MFG Unlocker. (Its model number is read as the layer
 /// reads it, past a mark in the name.) Not the workstation cards: an "RTX 2000 Ada Generation"
 /// runs DLSS Frame Generation itself (#312).
+#[cfg(test)]
 fn older_rtx(name: &str) -> bool {
     victory_hle::streamline::rtx_generation(name).is_some_and(|(series, workstation)| !workstation && matches!(series, 20 | 30))
 }
@@ -752,42 +707,6 @@ pub(crate) fn get_mfg() -> Result<()> {
     Ok(())
 }
 
-/// Asks once, on an RTX 20 or 30 card, whether to turn MFG Unlocker on. No is the default: it is
-/// someone else's mod, NVIDIA does not support what it does, and it was not tested here.
-/// `true`: turned on (saved in `menu_file`, as the F1 menu would).
-fn offer_mfg(card: &str, menu_file: &Path) -> bool {
-    let Ok(to) = mfg_home() else { return false };
-    let declined = to.join("declined");
-    if declined.exists() || !std::io::stdin().is_terminal() {
-        return false;
-    }
-    println!("This card ({card}) runs DLSS, but NVIDIA's DLSS frame generation only on RTX 40 and later.");
-    println!("MFG Unlocker, someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT licence, about 5 MB),");
-    println!("unlocks it on RTX 20 and 30 cards. NVIDIA does not support that, and it was not tested with");
-    println!("this game. On, it is downloaded now and loaded by victory.exe at every start with DLSS frame");
-    println!("generation on or ready; F1, MFG UNLOCKER turns it off again. Off, the game uses AMD's FSR 3");
-    println!("frame generation (2x) on this card.");
-    print!("Turn MFG Unlocker on? [y/N] ");
-    let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    let _ = std::io::stdin().read_line(&mut answer);
-    let _ = std::fs::create_dir_all(&to);
-    if !answer.trim().to_ascii_lowercase().starts_with('y') {
-        let _ = std::fs::write(&declined, "asked once; F1, MFG UNLOCKER turns it on\r\n");
-        println!("Left off. F1, MFG UNLOCKER turns it on later.");
-        return false;
-    }
-    let mut text = std::fs::read_to_string(menu_file).unwrap_or_default();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push_str("\r\n");
-    }
-    text.push_str("VICTORY_MFG_UNLOCKER=1\r\n");
-    if let Err(e) = std::fs::write(menu_file, text) {
-        println!("Could not save the choice ({e}); on for this start only.");
-    }
-    true
-}
-
 /// What FORCE 3X ON RTX 40 turns on in the start's settings: MFG Unlocker, and 3x frame
 /// generation where it is on at 2x (off stays off; 4x to 6x stay).
 fn force_mfg(s: &mut std::collections::BTreeMap<String, String>) {
@@ -803,12 +722,13 @@ fn force_mfg(s: &mut std::collections::BTreeMap<String, String>) {
 fn mfg_dll() -> Option<PathBuf> {
     let to = mfg_home().ok()?;
     let dll = to.join(MFG_DLL);
+    // Not fetched at a start (`victory get-mfg` does it by hand), nor at all without `mods`.
+    if !cfg!(feature = "mods") {
+        return None;
+    }
     if !dll.is_file() {
-        println!("MFG UNLOCKER is on and not on this PC yet: downloading it.");
-        if let Err(e) = fetch_mfg(&to) {
-            println!("{e:#}");
-            return None;
-        }
+        println!("MFG UNLOCKER is on and not on this PC: `victory get-mfg` fetches it (not done at a start).");
+        return None;
     }
     Some(dll)
 }
@@ -828,6 +748,12 @@ fn mfg_loaded(s: &BTreeMap<String, String>) -> bool {
 /// place of `winmm.dll`. It writes its own logs and settings (`RTXMFG-...`) beside the program;
 /// Backspace opens its menu.
 fn load_mfg_dll(dll: &Path) {
+    // Sagouindupm | VIctory: someone else's DLL from a user-writable folder, loaded into the
+    // game's process: only in a build with the `mods` feature (off by default).
+    if !cfg!(feature = "mods") {
+        println!("MFG Unlocker is not loaded by this build (built without the `mods` feature).");
+        return;
+    }
     match victory_hle::streamline::load_mod("MFG Unlocker (F1, MFG UNLOCKER)", dll) {
         Ok(()) => println!("MFG Unlocker loaded ({}). Backspace opens its menu.", dll.display()),
         Err(code) => println!("MFG Unlocker did not load (Windows error {code}): running without it."),
@@ -868,6 +794,14 @@ pub(crate) fn load_mfg_from_menu() {
 /// slot: mods that are not it, in their own place, each named in the log. A DLL that does not
 /// load says so and costs the run nothing.
 pub(crate) fn load_mods() {
+    // Sagouindupm | VIctory: off unless built with the `mods` feature. Every DLL of a
+    // user-writable folder loaded into the game's process, unchecked, is not taken by default.
+    if !cfg!(feature = "mods") {
+        if home().ok().map(|h| h.join("mods")).is_some_and(|d| d.is_dir()) {
+            println!("The mods folder (%LOCALAPPDATA%\\victory\\mods) is not loaded by this build.");
+        }
+        return;
+    }
     let Some(dir) = home().ok().map(|h| h.join("mods")) else {
         return;
     };
@@ -1129,15 +1063,6 @@ fn memory_warning(ram: u64, files: &[String]) -> Option<String> {
     ))
 }
 
-/// The file that says this victory.exe (its bytes) had its first start, where
-/// every shader was made before the game ran: `%LOCALAPPDATA%\victory\warmed\<hash>`.
-/// `None`: the exe could not be read.
-fn warmup_mark(home: &Path, program: &Path) -> Option<PathBuf> {
-    let bytes = std::fs::read(program).ok()?;
-    let hash = blake3::hash(&bytes).to_hex();
-    Some(home.join("warmed").join(&hash.as_str()[..16]))
-}
-
 /// Keep paths as environment values when PowerShell starts the launcher again.
 fn set_restart(
     settings: &mut BTreeMap<String, String>,
@@ -1203,12 +1128,14 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     let home = home()?;
     std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
     let menu_file = home.join("victory-settings.txt");
-    let menu = parse_menu(&std::fs::read_to_string(&menu_file).unwrap_or_default());
-    let picked = menu.iter().rev().find(|(k, _)| k == "VICTORY_MENU_DLSS").map(|(_, v)| v.as_str());
+    // Sagouindupm | VIctory: no settings menu in the game; the settings are the command
+    // line's alone (the launcher's), whatever an earlier build saved in victory-settings.txt.
+    let menu: Vec<(String, String)> = Vec::new();
     let (planned, _) = settings(o, &menu, Some(Path::new(".")));
     let uses_pc_fsr = planned.get("VICTORY_PC_FSR").is_some_and(|v| v == "1");
     if !uses_pc_fsr && planned.contains_key("VICTORY_DLSS") && streamline_dir(&here).is_none() {
-        offer_dlss(picked.is_some_and(|d| DLSS_MODES.contains(&d)));
+        // Nothing is downloaded at a start: the launcher names the folder.
+        println!("No NVIDIA Streamline files (VICTORY_STREAMLINE_DIR): running without DLSS and frame generation.");
     }
     let streamline = streamline_dir(&here);
     let (mut s, series_s) = settings(o, &menu, streamline.as_deref());
@@ -1233,31 +1160,21 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
             let chosen = s.get("VICTORY_MENU_FG_TYPE").is_some_and(|t| matches!(t.as_str(), "fsr" | "fsr4"));
             let card = victory_hle::streamline::adapter_name().unwrap_or_default();
             if chosen || !victory_hle::streamline::dlss_framegen_card(&card) {
-                offer_fsr(if chosen { "" } else { &card });
+                // Nothing is downloaded at a start (`victory get-fsr` does it by hand).
+                println!("No AMD FSR 3 files (VICTORY_FIDELITYFX_DIR): FSR 3 frame generation stays off.");
             }
         }
         if let Some(dir) = fidelityfx_dir(&here) {
             s.insert("VICTORY_FIDELITYFX_DIR".to_owned(), dir.to_string_lossy().into_owned());
         }
     }
-    // MFG Unlocker (F1, MFG UNLOCKER): DLSS frame generation on RTX 20 and 30 cards. Asked once
-    // on such a card with DLSS on, where the choice was never made and no mod DLL is beside us.
+    // MFG Unlocker: never asked for at a start (`--set VICTORY_MFG_UNLOCKER=1`, and a build
+    // with the `mods` feature, load it).
     let mods = mod_dlls(&here);
-    if s.contains_key("VICTORY_DLSS")
-        && !menu.iter().any(|(k, _)| k == "VICTORY_MFG_UNLOCKER")
-        && !s.contains_key("VICTORY_MFG_UNLOCKER")
-        && mods.is_empty()
-        && let Some(card) = victory_hle::streamline::adapter_name().filter(|c| older_rtx(c))
-        && offer_mfg(&card, &menu_file)
-    {
-        s.insert("VICTORY_MFG_UNLOCKER".to_owned(), "1".to_owned());
-    }
     // F1's FORCE 3X ON RTX 40 (`VICTORY_FORCE_MFG_RTX40=1`): MFG Unlocker on, and frame generation
     // at 3x where it was on at 2x. The layer still asks Streamline how many frames the card gives
     // and keeps 2x if the mod did not raise that (`streamline.rs`, "more frames asked").
-    let forced = s.get("VICTORY_FORCE_MFG_RTX40").map(String::as_str)
-        .or_else(|| menu.iter().find(|(k, _)| k == "VICTORY_FORCE_MFG_RTX40").map(|(_, v)| v.as_str()))
-        == Some("1");
+    let forced = s.get("VICTORY_FORCE_MFG_RTX40").map(String::as_str) == Some("1");
     if forced {
         force_mfg(&mut s);
     }
@@ -1272,29 +1189,9 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
             println!("AMD's FSR 3 picked), the one thing it unlocks. A start with it on or ready loads it.");
         }
     }
-    // The first start of this victory.exe (no mark for its bytes yet): every shader is made
-    // before the game runs (main.rs calls `preload`), so the driver has them all before the
-    // title's first frame instead of making them while the world loads.
-    // `--set VICTORY_WARMUP_RESTART=<seconds>`: the warm-up restart instead.
-    // Only with DLSS Frame Generation ready or on: its swap chain (Streamline's) is what held
-    // a first run at 14 fps (#515, #574); without it a first run plays at full speed.
-    // The mark is written here, not by the layer: its `warmup` only runs when
-    // VICTORY_WARMUP_RESTART is above zero, so with that off nothing would ever write it and
-    // every start would preload again.
-    let mut preload = false;
-    if !s.contains_key("VICTORY_WARMUP_RESTART")
-        && s.get("VICTORY_FRAMEGEN").is_some_and(|v| v == "1")
-        && let Some(mark) = warmup_mark(&home, &program)
-        && !mark.exists()
-    {
-        if let Some(dir) = mark.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(&mark, "this victory.exe made every shader on its first start\r\n");
-        println!("First start of this version of victory.exe: every shader is made before the game starts,");
-        println!("once (this takes a while, and a new version's first run otherwise stays at about 14 fps).");
-        preload = true;
-    }
+    // Sagouindupm | VIctory: no first-start preload and no warm-up restart: the launcher
+    // prepares the shaders and pipelines (`--prepare`) before the first start.
+    let preload = false;
     // Where the menu saves, and how it starts the title again: with this start's options.
     s.insert("VICTORY_MENU_FILE".to_owned(), menu_file.to_string_lossy().into_owned());
     set_restart(&mut s, &program, &exe, o);
@@ -1448,7 +1345,35 @@ mod tests {
             fps: 1000,
             more: Vec::new(),
             preload: false,
+            prepare: None,
+            jobs: None,
         }
+    }
+
+    /// The launcher's line parses as it is, and `--set K=` unsets a built-in switch.
+    #[test]
+    fn the_house_line_parses_and_an_empty_set_unsets() {
+        use clap::Parser;
+        #[derive(clap::Parser)]
+        struct Line {
+            #[command(subcommand)]
+            play: Sub,
+        }
+        #[derive(clap::Subcommand)]
+        enum Sub {
+            Play(Play),
+        }
+        let Line { play: Sub::Play(o) } = Line::try_parse_from([
+            "victory", "play", "game.exe", "--series-s", "--res", "1080to1440", "--dlss", "performance", "--framegen", "2",
+            "--fg-type", "fsr", "--fps", "60", "--set", "VICTORY_X=1", "--set", "VICTORY_THIN=", "--prepare", "every-pipeline",
+            "--jobs", "6",
+        ])
+        .unwrap();
+        assert!(o.series_s && o.framegen == Some(2) && o.fps == 60 && o.jobs == Some(6));
+        assert_eq!(o.prepare.as_deref(), Some("every-pipeline"));
+        let (s, _) = settings(&o, &[], Some(Path::new("x")));
+        assert_eq!(s.get("VICTORY_X").map(String::as_str), Some("1"));
+        assert!(!s.contains_key("VICTORY_THIN"));
     }
 
     /// The clearing takes every `VICTORY_...` variable however it is

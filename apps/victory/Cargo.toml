@@ -39,6 +39,9 @@ diagnostics = [
 ]
 # The A/B switches (`VICTORY_AB`) in a build without the rest of diagnostics.
 ab = ["victory-hle/ab"]
+# MFG Unlocker and every DLL of the mods folder (LOCALAPPDATA/victory/mods) loaded into the game's
+# process. Off by default in this build: no DLL from a user-writable folder.
+mods = []
 
 [lints]
 workspace = true

@@ -471,8 +471,10 @@ enum Command {
     ClearShaders,
     /// Play: the title with this fork's settings, as a start with no
     /// command at all does (a double click on the program beside the
-    /// title's `game_scarlett_master.exe`). F1 in the game is the settings
-    /// menu, F3 the stats panel.
+    /// title's `game_scarlett_master.exe`). Every setting is the command
+    /// line's (`--set NAME=VALUE`, `--set NAME=` unsets it) or the
+    /// environment's: nothing is drawn over the picture and no settings file
+    /// is read. `--prepare` prepares with these settings and starts nothing.
     #[cfg(windows)]
     Play(play::Play),
     /// Fetch NVIDIA's DLSS and frame generation files from NVIDIA's GitHub
@@ -492,8 +494,8 @@ enum Command {
     GetD3d12,
     /// Fetch MFG Unlocker (someone else's mod, github.com/dashdogy/MFG-Unlocker,
     /// about 5 MB): DLSS frame generation on RTX 20 and 30 cards, which NVIDIA
-    /// does not support. `play` loads it with F1's MFG UNLOCKER on, and fetches
-    /// it by itself then.
+    /// does not support. This build loads it only when built with the `mods`
+    /// feature (off by default) and `--set VICTORY_MFG_UNLOCKER=1`.
     #[cfg(windows)]
     GetMfg,
     /// Show the pads the game would read and, live, what each generic HID
@@ -618,6 +620,29 @@ fn main() -> Result<()> {
         let preload = options.preload || std::env::var_os("VICTORY_PRELOAD").is_some_and(|v| v == "1");
         let clear = std::env::var_os("VICTORY_CLEAR_SHADERS").is_some_and(|v| v == "1");
         let done = play::prepare(options).and_then(|ready| {
+            // The launcher's preparation alone, with this start's settings (the shader
+            // cache key holds some of them): nothing is started.
+            if let Some(what) = options.prepare.as_deref() {
+                victory_core::logging::init("info");
+                let jobs = options.jobs.and_then(|n| usize::try_from(n).ok());
+                let folder = ready.exe.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+                match what {
+                    "shaders" => translate::precompile(vec![folder], jobs)?,
+                    "pipelines" => {
+                        if warm::used_pipelines_recorded()? {
+                            warm::run(jobs, None, false, true, None)?;
+                            warm::into_library(jobs)?;
+                        } else {
+                            println!("No pipelines recorded by earlier games yet: nothing to build (play once, or --prepare every-pipeline).");
+                        }
+                    }
+                    _ => {
+                        warm::run(jobs, None, false, false, None)?;
+                        warm::into_library(jobs)?;
+                    }
+                }
+                return Ok(());
+            }
             // Not clearing is said and the start goes on: the game makes what it finds missing.
             if clear && let Err(e) = play::clear_shaders() {
                 println!("The shader cache was not cleared: {e:#}. Starting the game.");
@@ -630,9 +655,9 @@ fn main() -> Result<()> {
                 play::preload(&ready.exe);
             }
             victory_core::logging::init("info");
-            // F1's MFG UNLOCKER: the mod, before the layer makes its device or loads Streamline.
+            // MFG Unlocker and the mods folder: only in a build with the `mods` feature
+            // (off by default: no DLL is loaded from a user-writable folder).
             play::load_mfg();
-            // Other mods, each in its own place: after MFG's slot, before the title runs.
             play::load_mods();
             let console = if ready.series_s { Console::SeriesS } else { Console::SeriesX };
             run::run(&ready.exe, Unimplemented::Trap, false, true, console)
