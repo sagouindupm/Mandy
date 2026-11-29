@@ -1,4 +1,10 @@
-//! Sony DualSense gamepads on the Windows HID gamepad collection.
+//! Sony gamepads on the Windows HID gamepad collection: the DualSense and
+//! the PS4's DualShock 4 (both revisions, and Sony's wireless adapter).
+//!
+//! The DualShock 4 report layouts and its rumble report are ported from
+//! trustno1-coder/VIctory-NVIDIA 64d4931b (`gameinput/playstation.rs`,
+//! itself from FrancescoGelosoEterea/VIscosity d8db7a0), the layouts Linux's
+//! `hid-sony` driver reads and writes.
 
 use std::ffi::CString;
 use std::thread::JoinHandle;
@@ -13,6 +19,34 @@ use super::{
 
 const SONY: u16 = 0x054c;
 const DUALSENSE: u16 = 0x0ce6;
+/// The DualShock 4 wireless adapter: it sends the USB reports of the pad
+/// paired with it, and reports while no pad is.
+const DONGLE: u16 = 0x0ba0;
+
+/// The pads we read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sony {
+    DualSense,
+    DualShock4,
+}
+
+impl Sony {
+    fn of(vendor: u16, product: u16) -> Option<Sony> {
+        match (vendor, product) {
+            (SONY, DUALSENSE) => Some(Sony::DualSense),
+            // Both revisions, and the wireless adapter.
+            (SONY, 0x05c4 | 0x09cc | DONGLE) => Some(Sony::DualShock4),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Sony::DualSense => "DualSense",
+            Sony::DualShock4 => "DualShock 4",
+        }
+    }
+}
 const SCAN_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
@@ -41,7 +75,8 @@ impl Controllers {
                 .spawn(move || match api {
                     Some(mut api) => {
                         api.reset_devices()?;
-                        api.add_devices(SONY, DUALSENSE)?;
+                        // Every Sony product; `update_devices` keeps ours.
+                        api.add_devices(SONY, 0)?;
                         Ok(api)
                     }
                     None => HidApi::new(),
@@ -61,8 +96,7 @@ impl Controllers {
         let devices: Vec<_> = api
             .device_list()
             .filter(|info| {
-                info.vendor_id() == SONY
-                    && info.product_id() == DUALSENSE
+                Sony::of(info.vendor_id(), info.product_id()).is_some()
                     && info.usage_page() == 0x01
                     && info.usage() == 0x05
             })
@@ -88,10 +122,19 @@ impl Controllers {
             let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_none()) else {
                 break;
             };
+            let Some(kind) = Sony::of(info.vendor_id(), info.product_id()) else {
+                continue;
+            };
+            // A DualShock 4 on Bluetooth starts with its short 0x01 reports,
+            // which hold all we read; its first rumble report (0x11) switches
+            // it to the full ones. No feature report is asked for: that
+            // waits on the pad, and this runs on the input poll thread.
             if let Ok(device) = info.open_device(api) {
-                tracing::info!(transport = ?info.bus_type(), "DualSense gamepad connected");
+                tracing::info!(transport = ?info.bus_type(), pad = kind.name(), "Sony gamepad connected");
                 *slot = Some(Controller {
                     path: info.path().to_owned(),
+                    kind,
+                    dongle: info.product_id() == DONGLE,
                     device,
                     state: None,
                     bluetooth: false,
@@ -117,6 +160,9 @@ impl Controllers {
 
 struct Controller {
     path: CString,
+    kind: Sony,
+    /// The DualShock 4 adapter, which reports while no pad is paired.
+    dongle: bool,
     device: HidDevice,
     state: Option<PadState>,
     bluetooth: bool,
@@ -136,7 +182,18 @@ impl Controller {
             if len == 0 {
                 break;
             }
-            if let Some(state) = decode(&report[..len]) {
+            let report = &report[..len];
+            if self.kind == Sony::DualShock4 {
+                if self.dongle && dongle_empty(report) {
+                    // The adapter without a pad: nothing held, no pad listed.
+                    self.state = None;
+                } else if let Some(state) = decode_ds4(report) {
+                    self.state = Some(state);
+                    // 0x11 is never a USB report; the 0x01 a pad on
+                    // Bluetooth sends before its full ones is shorter.
+                    self.bluetooth = report[0] == 0x11 || len != 64;
+                }
+            } else if let Some(state) = decode(report) {
                 self.state = Some(state);
                 self.bluetooth = len != 64;
             }
@@ -146,7 +203,12 @@ impl Controller {
             && self.retry_rumble.is_none_or(|at| Instant::now() >= at)
         {
             let mut output = [0; 78];
-            let len = rumble_report(&mut output, self.bluetooth, self.sequence, self.motors);
+            let len = match self.kind {
+                Sony::DualSense => {
+                    rumble_report(&mut output, self.bluetooth, self.sequence, self.motors)
+                }
+                Sony::DualShock4 => rumble_report_ds4(&mut output, self.bluetooth, self.motors),
+            };
             match self.device.write(&output[..len]) {
                 Ok(written) if written == len => {
                     self.sent_motors = Some(self.motors);
@@ -214,6 +276,94 @@ fn decode(report: &[u8]) -> Option<PadState> {
         right_x: stick(data[2]),
         right_y: -stick(data[3]),
     })
+}
+
+/// A DualShock 4 input report, `None` for a report of another kind. The 0x01
+/// report is the same over USB and Bluetooth (sticks, three button bytes,
+/// triggers); the full Bluetooth report 0x11 is that two bytes further in.
+fn decode_ds4(report: &[u8]) -> Option<PadState> {
+    let data = match report.first()? {
+        0x01 => &report[1..],
+        0x11 => report.get(3..)?,
+        _ => return None,
+    };
+    if data.len() < 9 {
+        return None;
+    }
+    let (buttons, triggers) = (4, 7);
+    const HAT: [u32; 8] = [
+        UP,
+        UP | RIGHT,
+        RIGHT,
+        RIGHT | DOWN,
+        DOWN,
+        DOWN | LEFT,
+        LEFT,
+        LEFT | UP,
+    ];
+    // Square, cross, circle, triangle; L1, R1, Share, Options, L3, R3;
+    // touchpad click (a second View, as the reference reads it).
+    const BUTTONS: [(usize, u8, u32); 11] = [
+        (0, 0x10, X),
+        (0, 0x20, A),
+        (0, 0x40, B),
+        (0, 0x80, Y),
+        (1, 0x01, LEFT_SHOULDER),
+        (1, 0x02, RIGHT_SHOULDER),
+        (1, 0x10, VIEW),
+        (1, 0x20, MENU),
+        (1, 0x40, LEFT_STICK),
+        (1, 0x80, RIGHT_STICK),
+        (2, 0x02, VIEW),
+    ];
+    let bytes = &data[buttons..buttons + 3];
+    let mut pressed = HAT.get(usize::from(bytes[0] & 0x0f)).copied().unwrap_or(0);
+    for (byte, mask, button) in BUTTONS {
+        if bytes[byte] & mask != 0 {
+            pressed |= button;
+        }
+    }
+    let stick = |v: u8| (f32::from(v) - 128.0) / if v < 128 { 128.0 } else { 127.0 };
+    Some(PadState {
+        buttons: pressed,
+        left_trigger: f32::from(data[triggers]) / 255.0,
+        right_trigger: f32::from(data[triggers + 1]) / 255.0,
+        left_x: stick(data[0]),
+        left_y: -stick(data[1]),
+        right_x: stick(data[2]),
+        right_y: -stick(data[3]),
+    })
+}
+
+/// The DualShock 4 adapter's report while no pad is paired with it: bit 2
+/// of byte 31 of its 64-byte USB report, which a pad leaves clear.
+fn dongle_empty(report: &[u8]) -> bool {
+    report.len() >= 64 && report[0] == 0x01 && report[31] & 0x04 != 0
+}
+
+/// The DualShock 4 output report that sets the motors only (not the light
+/// bar): 0x05 over USB, 0x11 with a CRC over Bluetooth. hidapi pads a write
+/// to the device's output report length.
+fn rumble_report_ds4(report: &mut [u8; 78], bluetooth: bool, [low, high]: [u8; 2]) -> usize {
+    let offset = if bluetooth {
+        // A HID report, with a CRC.
+        report[..3].copy_from_slice(&[0x11, 0xc0, 0x00]);
+        3
+    } else {
+        report[0] = 0x05;
+        1
+    };
+    // Flags (motors only), two reserved bytes, the light (right) and the
+    // heavy (left) motor.
+    report[offset..offset + 5].copy_from_slice(&[0x01, 0, 0, high, low]);
+    if bluetooth {
+        use zlib_rs::crc32::crc32;
+        let crc = crc32(crc32(0, &[0xa2]), &report[..74]);
+        report[74..].copy_from_slice(&crc.to_le_bytes());
+        78
+    } else {
+        32
+    }
 }
 
 fn rumble_report(
@@ -308,6 +458,67 @@ mod tests {
             simple[5..7].copy_from_slice(&[hat as u8, 0]);
             assert_eq!(decode(&simple).unwrap().buttons, expected);
         }
+    }
+
+    #[test]
+    fn sony_pads_are_known_by_vendor_and_product() {
+        assert_eq!(Sony::of(0x054c, 0x0ce6), Some(Sony::DualSense));
+        assert_eq!(Sony::of(0x054c, 0x05c4), Some(Sony::DualShock4));
+        assert_eq!(Sony::of(0x054c, 0x09cc), Some(Sony::DualShock4));
+        assert_eq!(Sony::of(0x054c, 0x0ba0), Some(Sony::DualShock4));
+        assert_eq!(Sony::of(0x054c, 0x0268), None); // DualShock 3
+        assert_eq!(Sony::of(0x045e, 0x0b12), None);
+    }
+
+    // From trustno1-coder/VIctory-NVIDIA 64d4931b's playstation.rs tests.
+    #[test]
+    fn a_dualshock_4_reads_on_usb_and_bluetooth() {
+        let mut usb = vec![0u8; 64];
+        usb[0] = 0x01;
+        usb[1..5].copy_from_slice(&[128, 128, 255, 0]);
+        usb[5] = 0x40 | 2; // circle, D-pad right
+        usb[6] = 0x10 | 0x80; // share, R3
+        usb[7] = 0x02; // touchpad click
+        usb[8] = 0;
+        usb[9] = 255;
+        let pad = decode_ds4(&usb).unwrap();
+        assert_eq!(pad.buttons, B | RIGHT | VIEW | RIGHT_STICK);
+        assert_eq!((pad.right_x, pad.right_y, pad.right_trigger), (1.0, 1.0, 1.0));
+        assert_eq!((pad.left_x, pad.left_y, pad.left_trigger), (0.0, 0.0, 0.0));
+        // The same 0x01 report on Bluetooth before the full ones: 10 bytes.
+        assert_eq!(decode_ds4(&usb[..10]), Some(pad));
+        // The full Bluetooth report: two bytes further in.
+        let mut bt = vec![0x11, 0xc0, 0x00];
+        bt.extend(&usb[1..]);
+        bt.resize(78, 0);
+        assert_eq!(decode_ds4(&bt), Some(pad));
+        // Reports that are not input state, or too short.
+        assert_eq!(decode_ds4(&[0x05, 0, 0]), None);
+        assert_eq!(decode_ds4(&usb[..9]), None);
+        assert_eq!(decode_ds4(&bt[..11]), None);
+        assert_eq!(decode_ds4(&[]), None);
+    }
+
+    #[test]
+    fn the_adapter_without_a_pad_reads_as_no_pad() {
+        let mut report = [0u8; 64];
+        report[0] = 0x01;
+        assert!(!dongle_empty(&report));
+        report[31] = 0x04;
+        assert!(dongle_empty(&report));
+        assert!(!dongle_empty(&report[..32]));
+    }
+
+    #[test]
+    fn dualshock_4_rumble_puts_the_motors_where_sony_reads_them() {
+        let mut usb = [0; 78];
+        assert_eq!(rumble_report_ds4(&mut usb, false, [0x10, 0x20]), 32);
+        assert_eq!(&usb[..6], &[0x05, 0x01, 0, 0, 0x20, 0x10]);
+        let mut bt = [0; 78];
+        assert_eq!(rumble_report_ds4(&mut bt, true, [0xff, 0]), 78);
+        assert_eq!(&bt[..8], &[0x11, 0xc0, 0x00, 0x01, 0, 0, 0, 0xff]);
+        use zlib_rs::crc32::crc32;
+        assert_eq!(&bt[74..], &crc32(crc32(0, &[0xa2]), &bt[..74]).to_le_bytes());
     }
 
     #[test]

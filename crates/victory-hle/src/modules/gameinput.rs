@@ -1,4 +1,4 @@
-//! `gameinput.dll`: XInput pads, DualSense HID gamepads and the keyboard.
+//! `gameinput.dll`: XInput pads, Sony HID gamepads (DualSense, DualShock 4) and the keyboard.
 //! By default they feed one gamepad. The keyboard is also a separate device.
 //! A poll thread turns host state into readings and runs device callbacks.
 #![allow(non_snake_case)]
