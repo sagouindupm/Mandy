@@ -664,7 +664,19 @@ pub fn plan(paths: &Paths, r: &Reglages, s: &Settings, hw: &Hardware) -> NeoPlan
     let m = r.moteur(s);
     let mut plan = match m {
         Some(m) if m.style != "maison" => line_plan(paths, r, s, m, &m.commande.args, &m.commande.env),
-        _ => neo_plan(paths, r, s, hw),
+        _ => {
+            let mut plan = neo_plan(paths, r, s, hw);
+            // A house-style engine of another build: its own extra arguments and switches after ours.
+            if let Some(m) = m {
+                plan.args.extend(m.commande.args.iter().cloned());
+                for (k, v) in &m.commande.env {
+                    let v = value_str(v);
+                    plan.args.extend(["--set".into(), format!("{k}={v}")]);
+                    plan.shown.push((k.clone(), if v.is_empty() { "-".into() } else { v }));
+                }
+            }
+            plan
+        }
     };
     plan.exe = engine_exe(paths, m);
     plan

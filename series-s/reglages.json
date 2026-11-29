@@ -26,6 +26,32 @@
       }
     },
     {
+      "id": "communaute",
+      "nom": "Communauté",
+      "resume": "La grosse version communautaire du 29/11 (490 contributions) : génération d'images FSR 3, ray tracing plus rapide ; les options Console et image et DLSS du launcher s'appliquent.",
+      "resume_en": "The big community release of 29/11 (490 contributions): FSR 3 frame generation, faster ray tracing; the launcher's Console and picture and DLSS options apply.",
+      "style": "maison",
+      "dossier": "engines/communaute",
+      "cache": "cache-s2-communaute",
+      "commande": {
+        "args": [
+          "--set",
+          "VICTORY_PIPELINE_WORKERS=4"
+        ],
+        "env": {
+          "VICTORY_MNK": "1"
+        }
+      },
+      "preparer": [],
+      "source": {
+        "depot": "",
+        "branche": "main",
+        "commit": "829188e969ffd2907e5867c5d9aca29bd91cb1b6",
+        "date": "2026-11-29T00:26:13-08:00",
+        "depot_id": 1472451283
+      }
+    },
+    {
       "id": "performance",
       "nom": "Performance",
       "resume": "Fait pour aller vite sur les petites configs : passes de lancer de rayons coupées.",
