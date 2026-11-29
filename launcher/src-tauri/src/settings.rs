@@ -310,7 +310,7 @@ pub struct SeriesSSize {
 
 /// « neo » in reglages.json: how the Neo engine is started.
 #[derive(Deserialize, Clone)]
-pub struct Neo {
+pub struct Maison {
     /// victory.exe's caches for this build, under %LOCALAPPDATA%\victory.
     pub cache: String,
     pub variable_souris: String,
@@ -386,7 +386,7 @@ pub struct Reglages {
     pub moteurs: Vec<Moteur>,
     pub jeu: GameRule,
     pub groupes: Vec<Group>,
-    pub neo: Neo,
+    pub neo: Maison,
     pub petite_ram: LowRam,
     pub materiel: Materiel,
     pub dlss: Dlss,

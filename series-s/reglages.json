@@ -206,7 +206,7 @@
       ],
       "source": {
         "depot": "",
-        "branche": "local/s2-rtx3060",
+        "branche": "main",
         "commit": "44fed2c78cc851d9bcf218ba48d705b5defc4d97",
         "date": "2026-11-27T15:23:03-04:00",
         "depot_id": 1473513681
