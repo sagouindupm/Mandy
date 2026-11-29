@@ -1,6 +1,6 @@
-﻿# Sagouindupm | VIctory (VIctory S on Neo): the console launcher, for advanced users (players use VIctory S.exe).
+﻿# Sagouindupm | VIctory (VIctory S): the console launcher, for advanced users (players use VIctory S.exe).
 # 1. First launch: asks where the game is, writes the configuration.
-# 2. [2] Prepares the shaders: Neo's victory play --prepare shaders, with the start's own settings (once).
+# 2. [2] Prepares the shaders: the engine's victory play --prepare shaders, with the start's own settings (once).
 # 3. [3] Builds the pipelines the games recorded: victory play --prepare pipelines (after a few games).
 # 4. [1] Play: victory play with the choices below and Sagouindupm | VIctory's switches (series-s\reglages.json).
 # Not 'Stop': under Windows PowerShell 5.1, every line the game writes to its error output becomes an error.
@@ -12,7 +12,7 @@ function Show-Title {
     $Host.UI.RawUI.WindowTitle = 'Sagouindupm | VIctory'
     Write-Host ''
     Write-Host '   ###  Sagouindupm | VIctory  ###' -ForegroundColor Magenta
-    Write-Host '   VIctory S on the Neo engine' -ForegroundColor DarkMagenta
+    Write-Host '   VIctory S, its own engine' -ForegroundColor DarkMagenta
     Write-Host ''
 }
 

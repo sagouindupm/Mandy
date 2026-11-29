@@ -1,5 +1,5 @@
-﻿# Sagouindupm | VIctory (VIctory S on Neo): paths and lanceur.json of the console launcher Sagouindupm.ps1, and the
-# command line of the Neo engine (victory play) from the player's choices. The settings themselves are in
+﻿# Sagouindupm | VIctory (VIctory S): paths and lanceur.json of the console launcher Sagouindupm.ps1, and the
+# command line of the engine (victory play) from the player's choices. The settings themselves are in
 # reglages.json, the single source, which the graphical launcher (launcher/) reads too; the engine's own built-in
 # settings are in victory.exe (apps/victory/src/play.rs). The same computation as neo_plan_for in
 # launcher/src-tauri/src/settings.rs.
@@ -8,7 +8,7 @@ $Root   = Split-Path -Parent $PSScriptRoot
 # The downloaded version (scripts/package-release.ps1) has victory.exe in engine\; a repository, in target\release.
 $Exe    = Join-Path $Root 'engine\victory.exe'
 if (-not (Test-Path $Exe)) { $Exe = Join-Path $Root 'target\release\victory.exe' }
-$Home_  = if ($env:SAGOUINDUPM_HOME) { $env:SAGOUINDUPM_HOME } else { Join-Path $env:LOCALAPPDATA 'Sagouindupm-NeoS' }
+$Home_  = if ($env:SAGOUINDUPM_HOME) { $env:SAGOUINDUPM_HOME } else { Join-Path $env:LOCALAPPDATA 'Sagouindupm-S2' }
 $Conf   = Join-Path $Home_ 'lanceur.json'
 $Toml   = Join-Path $Home_ 'victory.toml'
 $Logs   = Join-Path $Home_ 'journaux'

@@ -48,4 +48,4 @@ The engine's caches: %LOCALAPPDATA%\victory\cache-s2; saves: %LOCALAPPDATA%\vict
 This project is not affiliated with the game's publisher or developer.
 
 Credits: built on the VIctory family of projects (Marvisak/VIctory, fxceless, trustno1-coder,
-readmet3xt-lab/foxhound, KyleS98, avatarmanz, Vice-Tay and their contributors), GPL-3.0.
+readmet3xt-lab/foxhound, KyleS98/VIctory-Neo, avatarmanz, Vice-Tay and their contributors), GPL-3.0.

@@ -3,7 +3,7 @@
 //! ([`playstation`]: DualShock 4, DualSense, DualSense Edge); while none is
 //! connected, the keyboard and the mouse drive one stand-in gamepad, by
 //! Sagouindupm | VIctory's PC layout with an on-foot and a driving mode
-//! ([`keymap`]; `VICTORY_KEYMAP=neo`: the stand-in of before,
+//! ([`keymap`]; `VICTORY_KEYMAP=engine`: the stand-in of before,
 //! `FALLBACK_BUTTONS` and `VICTORY_PAD_KEYS`). The keyboard is a device of
 //! its own too. A poll thread turns host state into readings (a new one per change)
 //! and runs device callbacks on connect and disconnect.
@@ -263,10 +263,19 @@ fn held(keys: &[KeyState], buttons: u32) -> Vec<Input> {
 }
 
 /// The PC layout's keyboard and mouse ([`keymap`]), unless
-/// `VICTORY_KEYMAP=neo` asks for the stand-in of before.
+/// `VICTORY_KEYMAP=engine` asks for the stand-in of before.
 fn pc_layout() -> Option<&'static Keymap> {
-    let neo = std::env::var("VICTORY_KEYMAP").is_ok_and(|v| v.trim().eq_ignore_ascii_case("neo"));
-    (!neo).then(keymap::from_env)
+    (!engine_stand_in()).then(keymap::from_env)
+}
+
+/// `VICTORY_KEYMAP=engine` (or `neo`, its 0.4.0 name): the engine's own
+/// stand-in pad (`FALLBACK_BUTTONS`, `VICTORY_PAD_KEYS`, and its
+/// mouse-and-keyboard bindings, `VICTORY_MNK_BINDINGS`), not the PC layout.
+fn engine_stand_in() -> bool {
+    std::env::var("VICTORY_KEYMAP").is_ok_and(|v| {
+        let v = v.trim();
+        v.eq_ignore_ascii_case("engine") || v.eq_ignore_ascii_case("neo")
+    })
 }
 
 /// Wheel turns (`WM_MOUSEWHEEL`, 120 a notch) not taken yet.
@@ -865,7 +874,7 @@ struct State {
     /// The mouse as the stand-in pad's stick ([`Look`]).
     look: MouseLook,
     /// The PC layout, its mode and the wheel ([`keymap`]); `None`: the
-    /// stand-in of before (`VICTORY_KEYMAP=neo`).
+    /// stand-in of before (`VICTORY_KEYMAP=engine`).
     controls: Option<Controls>,
     /// The mouse as the right stick in the PC layout ([`PcLook`]).
     pc_look: PcLook,
