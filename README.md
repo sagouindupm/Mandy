@@ -14,21 +14,20 @@ from what players with similar PCs report.
 2. Start **VIctory S.exe**. It finds your copy of the game, checks it, and prepares the shaders.
 3. Press **Play**.
 
-In **Settings → Engine** you choose the engine the next game starts with:
+In the launcher's left column you choose the engine the next game starts with:
 
 | Engine | What it aims at |
 |---|---|
-| Graphisme | the most faithful picture: correct faces, scene at 1280x720, DLSS on RTX cards |
-| Communauté | the newest community work: FSR 3 frame generation, faster ray tracing |
-| Performance | speed on small PCs: ray-tracing passes left out |
-| Équilibré | open-world speed, tuned on an RTX 3060 |
-| Léger 4 Go | 4 GB cards: smaller textures, scene at 960x540 |
+| VIctory S | the reference: faithful picture (correct faces), scene at 1280x720, DLSS on RTX cards, our keyboard and mouse |
+| VIctory XS | the lightest, for 4 GB cards: smaller textures, scene at 960x540 |
+| VIctory M | speed on small PCs: ray-tracing passes left out |
+| VIctory L | the fullest: FSR 3 frame generation, faster ray tracing |
 
 Each engine keeps its own caches; your saves are shared. **Settings → Pipelines to prepare** builds
 either the pipelines earlier games used (minutes) or all of them (hours, fewer stutters the first time a
 place shows up, not a higher frame rate).
 
-### Keyboard and mouse (Graphisme)
+### Keyboard and mouse (VIctory S)
 
 The game reads a controller only: the keyboard and mouse play one, and a real controller always works
 alongside. **V** switches between on foot and driving. The window keeps the mouse while it is in
@@ -37,9 +36,9 @@ front; **F2** or Alt+Tab frees it, a click in the picture takes it back, and the
 
 ## This repository
 
-- `main`: the Graphisme engine (`apps/`, `crates/`) and the launcher (`launcher/`, Tauri).
-- `engine/communaute`, `engine/performance`, `engine/equilibre`, `engine/leger`: the sources of the other
-  engines, as we changed them.
+- `main`: the VIctory S engine (`apps/`, `crates/`) and the launcher (`launcher/`, Tauri).
+- `engine/leger` (XS), `engine/performance` (M), `engine/communaute` (L): the sources of the other engines,
+  as we changed them (`engine/equilibre`: built, not listed).
 - `series-s/reglages.json`: the launcher's settings and the list of engines.
 - `scripts/package-release.ps1`: builds everything and assembles the zip.
 
