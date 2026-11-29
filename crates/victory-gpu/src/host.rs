@@ -9833,8 +9833,6 @@ struct Meter {
     copy_stats_frames: u64,
     drawn: u64,
     logged: std::time::Instant,
-    /// The caption the window had, once read.
-    caption: Option<Vec<u16>>,
 }
 
 impl Meter {
@@ -9847,7 +9845,6 @@ impl Meter {
             copy_stats_frames: 0,
             drawn: crate::draw::drawn(),
             logged: now,
-            caption: None,
         }
     }
 
@@ -10153,40 +10150,78 @@ impl Meter {
                 );
             }
         }
-        if self.caption.is_none() {
-            // The window's own text, read without a message.
-            let mut buffer = vec![0u16; 512];
-            // SAFETY: a window handle and a buffer of that length.
-            let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
-            buffer.truncate(n.max(0) as usize);
-            self.caption = Some(buffer);
-        }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
-        text.push(0);
-        // Setting the text waits for the window's thread (a title thread,
-        // which may not pump for a while), so a thread of ours does it and
-        // presenting never waits; it takes the newest text when free.
-        static PENDING: Mutex<Option<(usize, Vec<u16>)>> = Mutex::new(None);
-        static SETTER: std::sync::Once = std::sync::Once::new();
-        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((hwnd.0 as usize, text));
-        SETTER.call_once(|| {
-            let _ = std::thread::Builder::new()
-                .name("victory-caption".into())
-                .spawn(|| {
-                    loop {
-                        let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
-                        match next {
-                            // SAFETY: a window handle and a NUL-terminated text.
-                            Some((hwnd, text)) => unsafe {
-                                let _ = SetWindowTextW(HWND(hwnd as *mut _), PCWSTR(text.as_ptr()));
-                            },
-                            None => std::thread::sleep(std::time::Duration::from_millis(100)),
-                        }
+        // Our own text in place of the title's (the frame rate is shown
+        // there, nowhere on the picture).
+        let _ = draws;
+        set_caption(hwnd, &caption_text(Some((fps, ms))));
+    }
+}
+
+/// The window's title: "Sagouindupm | VIctory", then the frame rate once
+/// frames are counted.
+fn caption_text(rate: Option<(f64, f64)>) -> String {
+    match rate {
+        Some((fps, ms)) => format!("Sagouindupm | VIctory  {fps:.0} fps  {ms:.0} ms"),
+        None => "Sagouindupm | VIctory".to_owned(),
+    }
+}
+
+/// Paints the window's title bar ([`paint_caption`]) and sets its text.
+/// Setting the text waits for the window's thread (a title thread, which may
+/// not pump for a while), so a thread of ours does it and presenting never
+/// waits; it takes the newest text when free.
+fn set_caption(hwnd: HWND, text: &str) {
+    paint_caption(hwnd.0 as usize);
+    let mut text: Vec<u16> = text.encode_utf16().collect();
+    text.push(0);
+    static PENDING: Mutex<Option<(usize, Vec<u16>)>> = Mutex::new(None);
+    static SETTER: std::sync::Once = std::sync::Once::new();
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((hwnd.0 as usize, text));
+    SETTER.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("victory-caption".into())
+            .spawn(|| {
+                loop {
+                    let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    match next {
+                        // SAFETY: a window handle and a NUL-terminated text.
+                        Some((hwnd, text)) => unsafe {
+                            let _ = SetWindowTextW(HWND(hwnd as *mut _), PCWSTR(text.as_ptr()));
+                        },
+                        None => std::thread::sleep(std::time::Duration::from_millis(100)),
                     }
-                });
-        });
+                }
+            });
+    });
+}
+
+/// The title bar in pink (#FF3C78) with white text (DWM attributes, Windows
+/// 11 22000+; older systems ignore them). Once per window.
+fn paint_caption(hwnd: usize) {
+    static PAINTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if PAINTED.swap(hwnd, Ordering::Relaxed) == hwnd {
+        return;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+    // COLORREF is 0x00BBGGRR.
+    const CAPTION: u32 = 0x0078_3CFF; // #FF3C78
+    const TEXT: u32 = 0x00FF_FFFF; // white
+    // DWMWA_BORDER_COLOR (34), DWMWA_CAPTION_COLOR (35), DWMWA_TEXT_COLOR (36).
+    for (attribute, colour) in [(34u32, CAPTION), (35, CAPTION), (36, TEXT)] {
+        // SAFETY: a window handle and a 4-byte value.
+        unsafe { DwmSetWindowAttribute(hwnd as isize, attribute, (&raw const colour).cast(), 4) };
+    }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    #[test]
+    fn the_caption_is_ours() {
+        assert_eq!(super::caption_text(None), "Sagouindupm | VIctory");
+        assert_eq!(super::caption_text(Some((9.6, 104.2))), "Sagouindupm | VIctory  10 fps  104 ms");
     }
 }
 
@@ -10497,6 +10532,8 @@ impl Host {
             Some(hwnd) => hwnd,
             None => window(width, height)?,
         };
+        // Our window's title and colours from the first frame on.
+        set_caption(hwnd, &caption_text(None));
         self.log_video_memory("right before the swap chain is made");
         // SAFETY: plain object creation for our window.
         unsafe {
@@ -11285,7 +11322,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("VIctory"),
+            w!("Sagouindupm | VIctory"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
