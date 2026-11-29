@@ -335,6 +335,28 @@ pub(crate) fn recycle(lists: Vec<Detached>, ran: &[usize]) {
     if !pools() {
         return;
     }
+    // Under host memory pressure (`crate::residency::pressured`) no host
+    // list is kept: the idle ones go and those handed in are let go, as a
+    // full pool lets them go. Each holds an allocator, a command list and
+    // scratch upload memory (megabytes of commit), and a list that cannot
+    // be made or closed for want of commit ends the run (0x8007000E). New
+    // lists are made once the pressure has eased. After
+    // WASDeKeys/victory-low-end-pc f3ca1ad.
+    if crate::residency::pressured() {
+        let gone: Vec<Idle> = {
+            let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+            idle.bytes = 0;
+            idle.low = 0;
+            std::mem::take(&mut idle.lists)
+        };
+        drop(gone);
+        for Detached { host, _uploads, _state } in lists {
+            drop(_state);
+            drop(_uploads);
+            drop(host);
+        }
+        return;
+    }
     for (i, Detached { host, _uploads, _state }) in lists.into_iter().enumerate() {
         // The descriptor slots and the upload memory its commands named.
         drop(_state);
