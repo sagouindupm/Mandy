@@ -526,7 +526,7 @@ export const reglagesEn: Record<string, string> = {
   "dlss.quality.mesure": "Recommended on NVIDIA RTX cards.",
   "dlss.note": "DLSS (NVIDIA RTX cards) in place of the game's upscaler, with NVIDIA's Streamline files (fetched from NVIDIA by the launcher, or a folder you choose). Series S profile: the picture is 1920x1080, the scene follows the mode (DLAA 1080, Quality 720, Balanced 626, Performance 540). Without DLSS the scene stays at 720 (the game's size).",
   "group.sagouindupm.titre": "Sagouindupm | VIctory's additions",
-  "group.sagouindupm.note": "Over the engine's built-in settings: 2 MB sections, NaNs cleared, GPU-read-only memory left out, depth planes drawn right away.",
+  "group.sagouindupm.note": "Over the engine's built-in settings: 2 MB sections, NaNs cleared, GPU-read-only memory left out.",
   "dlss.dlaa.nom": "DLSS DLAA (1080)",
   "dlss.dlaa.mesure": "The scene at 1920x1080: the sharpest, the slowest.",
   "dlss.balanced.nom": "DLSS Balanced (626)",

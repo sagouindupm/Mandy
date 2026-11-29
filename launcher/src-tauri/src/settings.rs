@@ -792,7 +792,7 @@ mod tests {
         let p = neo_plan_for(&r, &s, &hw, r"D:\g\game_scarlett_master.exe", Some(sl));
         let line = p.args.join(" ");
         assert!(line.starts_with(r"play D:\g\game_scarlett_master.exe --series-s --res 1440 --dlss quality --fps 1000"), "{line}");
-        for set in ["VICTORY_SECTION_MB=2", "VICTORY_NAN_SCRUB=1", "VICTORY_GPU_RO_SKIP=1", "VICTORY_DEPTH_PLANE_NOW=1", "VICTORY_AMBIENT=0.8", "VICTORY_MOUSE_CAPTURE=1"] {
+        for set in ["VICTORY_SECTION_MB=2", "VICTORY_NAN_SCRUB=1", "VICTORY_GPU_RO_SKIP=1", "VICTORY_AMBIENT=0.8", "VICTORY_MOUSE_CAPTURE=1"] {
             assert!(line.contains(&format!("--set {set}")), "{set}: {line}");
         }
         assert!(!line.contains("--framegen") && !line.contains("WINDOWS_BAR"), "{line}");

@@ -318,12 +318,11 @@
     {
       "id": "sagouindupm",
       "titre": "Ajouts Sagouindupm | VIctory",
-      "note": "Par-dessus les réglages intégrés du moteur : sections de 2 Mo, NaN effacés, mémoire GPU en lecture seule laissée de côté, plans de profondeur dessinés tout de suite.",
+      "note": "Par-dessus les réglages intégrés du moteur : sections de 2 Mo, NaN effacés, mémoire GPU en lecture seule laissée de côté.",
       "env": {
         "VICTORY_SECTION_MB": "2",
         "VICTORY_NAN_SCRUB": "1",
-        "VICTORY_GPU_RO_SKIP": "1",
-        "VICTORY_DEPTH_PLANE_NOW": "1"
+        "VICTORY_GPU_RO_SKIP": "1"
       }
     }
   ],
