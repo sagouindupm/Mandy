@@ -545,7 +545,7 @@
       "V": "driving mode"
     },
     "en_vehicule": {
-      "W": "RT (accelerate)",
+      "W": "RT (accelerate) + forward",
       "S": "LT (brake, reverse)",
       "A D": "left stick left / right (steer)",
       "Space": "RB (handbrake)",

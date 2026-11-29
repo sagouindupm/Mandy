@@ -128,7 +128,7 @@ RMB = lt
 LMB = rt
 
 [driving]
-W = rt
+W = rt + left_up
 S = lt
 A = left_left
 D = left_right
@@ -653,6 +653,7 @@ mod tests {
             PadState {
                 right_trigger: 1.0,
                 left_x: -1.0,
+                left_y: 1.0,
                 ..PadState::default()
             }
         );
@@ -675,8 +676,9 @@ mod tests {
             A | MENU | VIEW | UP,
             "[both] still applies"
         );
-        // W never moves the stick in a vehicle.
-        assert_eq!(map.pad(Mode::Driving, &[k(b'W')]).left_y, 0.0);
+        // W also pushes the stick forward: a mission that ends the drive in a cutscene (the boat) leaves the
+        // layout in driving mode, and W must still walk.
+        assert_eq!(map.pad(Mode::Driving, &[k(b'W')]).left_y, 1.0);
     }
 
     #[test]
