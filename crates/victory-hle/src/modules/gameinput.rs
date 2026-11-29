@@ -1786,9 +1786,9 @@ mod host {
 
     impl Host {
         fn xinput(&mut self, slot: usize) -> Option<PadState> {
-            if super::mnk::enabled() {
-                return None;
-            }
+            // (Pads stay read with the keyboard and mouse on, as before
+            // upstream's mouse-and-keyboard mode turned them off: they
+            // merge with the stand-in into one pad.)
             if self.empty_until[slot].is_some_and(|until| Instant::now() < until) {
                 return None;
             }

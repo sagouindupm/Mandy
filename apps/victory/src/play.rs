@@ -925,10 +925,17 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     }
     let streamline = streamline_dir(&here);
     let (mut s, series_s) = settings(o, &menu, streamline.as_deref());
-    // Mouse and keyboard (F1, MOUSE AND KEYBOARD; ItsMK1/VIctory-MnK-patches, GPL-3.0): the
-    // bindings in `bindings.ini` here, written with the defaults the first time; a
-    // VICTORY_MNK_BINDINGS already set (--set) names another file.
-    if s.get("VICTORY_MNK").is_some_and(|v| v == "1") && !s.contains_key("VICTORY_MNK_BINDINGS") {
+    // Mouse and keyboard: the PC layout of the input module (gameinput::keymap), the one
+    // scheme. Upstream's bindings (VICTORY_MNK, bindings.ini; ItsMK1/VIctory-MnK-patches,
+    // GPL-3.0) only with the stand-in of before (VICTORY_KEYMAP=neo): the bindings in
+    // `bindings.ini` here, written with the defaults the first time; a VICTORY_MNK_BINDINGS
+    // already set (--set) names another file.
+    let old_stand_in = s.get("VICTORY_KEYMAP").is_some_and(|v| v.trim().eq_ignore_ascii_case("neo"));
+    if !old_stand_in {
+        if s.remove("VICTORY_MNK").is_some() | s.remove("VICTORY_MNK_BINDINGS").is_some() {
+            println!("VICTORY_MNK left out: the keyboard and mouse follow the PC layout (VICTORY_KEYMAP).");
+        }
+    } else if s.get("VICTORY_MNK").is_some_and(|v| v == "1") && !s.contains_key("VICTORY_MNK_BINDINGS") {
         let file = home.join("bindings.ini");
         if !file.is_file() {
             let _ = std::fs::write(&file, MNK_BINDINGS);

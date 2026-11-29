@@ -111,6 +111,16 @@ fn parse(file: &str) -> Result<Bindings, String> {
 
 fn load() -> Option<Bindings> {
     let file = std::env::var_os("VICTORY_MNK_BINDINGS")?;
+    // One keyboard and mouse scheme at a time: the PC layout
+    // (`gameinput::keymap`) unless `VICTORY_KEYMAP=neo` asks for the
+    // stand-in of before, which these bindings are a part of.
+    if super::pc_layout().is_some() {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            tracing::info!("VICTORY_MNK_BINDINGS left out: the keyboard and mouse follow the PC layout (VICTORY_KEYMAP=neo for these bindings)");
+        });
+        return None;
+    }
     match std::fs::read_to_string(file)
         .map_err(|e| e.to_string())
         .and_then(|s| parse(&s))
