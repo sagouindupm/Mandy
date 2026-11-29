@@ -287,9 +287,19 @@ struct MouseCapture {
 }
 static MOUSE_CAPTURE: std::sync::LazyLock<Mutex<MouseCapture>> =
     std::sync::LazyLock::new(|| Mutex::new(MouseCapture::default()));
+/// F2 let the mouse go: it stays free until F2 again or a click in the picture.
+static MOUSE_FREED: AtomicBool = AtomicBool::new(false);
+/// The window is being moved or resized (its title bar or edge dragged): the mouse stays free.
+static WINDOW_MOVING: AtomicBool = AtomicBool::new(false);
+
+/// The mouse is held by `hwnd` now.
+fn mouse_held_by(hwnd: HWND) -> bool {
+    MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner()).window == hwnd as usize
+}
 
 fn capture_mouse(hwnd: HWND, active: bool) {
     if !enabled("VICTORY_MOUSE_CAPTURE") { return; }
+    let active = active && !MOUSE_FREED.load(Ordering::Relaxed) && !WINDOW_MOVING.load(Ordering::Relaxed);
     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: runs on the window thread; local geometry, balanced cursor count.
     unsafe {
@@ -534,8 +544,14 @@ extern "system" fn window_proc(
     match message {
         wm::WM_KILLFOCUS | wm::WM_NCDESTROY => capture_mouse(hwnd, false),
         wm::WM_ACTIVATE => {
-            let active = wparam & 0xffff != wm::WA_INACTIVE as usize;
-            capture_mouse(hwnd, active);
+            let how = (wparam & 0xffff) as u32;
+            let active = how != wm::WA_INACTIVE;
+            // Brought back by a click: the mouse is taken only once the click lands in the picture
+            // (WM_LBUTTONDOWN below), so a click on the title bar reaches its buttons and moves the
+            // window. Alt+Tab (WA_ACTIVE) takes it at once.
+            if !active || how == wm::WA_ACTIVE {
+                capture_mouse(hwnd, active);
+            }
             if active {
                 // SAFETY: `backdrop` was stored by `spawn_backdrop` for this window.
                 unsafe {
@@ -554,7 +570,24 @@ extern "system" fn window_proc(
                 }
             }
         }
-        wm::WM_SETFOCUS | wm::WM_MOVE | wm::WM_SIZE => capture_mouse(hwnd, true),
+        // Only a held mouse follows the window (its new place or size).
+        wm::WM_MOVE | wm::WM_SIZE if mouse_held_by(hwnd) => capture_mouse(hwnd, true),
+        wm::WM_ENTERSIZEMOVE => {
+            WINDOW_MOVING.store(true, Ordering::Relaxed);
+            capture_mouse(hwnd, false);
+        }
+        wm::WM_EXITSIZEMOVE => WINDOW_MOVING.store(false, Ordering::Relaxed),
+        // A click in the picture takes the mouse back (after a click on the title bar, a move or F2).
+        wm::WM_LBUTTONDOWN | wm::WM_RBUTTONDOWN if !mouse_held_by(hwnd) => {
+            MOUSE_FREED.store(false, Ordering::Relaxed);
+            capture_mouse(hwnd, true);
+        }
+        // F2 lets the mouse go or takes it back.
+        wm::WM_KEYDOWN if wparam == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F2 as usize && lparam & (1 << 30) == 0 => {
+            let freed = !MOUSE_FREED.load(Ordering::Relaxed);
+            MOUSE_FREED.store(freed, Ordering::Relaxed);
+            capture_mouse(hwnd, !freed);
+        }
         // The PC layout's wheel (`gameinput::keymap`).
         wm::WM_MOUSEWHEEL => super::gameinput::wheel((wparam >> 16) as u16 as i16),
         _ => {}

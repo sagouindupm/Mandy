@@ -301,7 +301,7 @@ export const fr: Dict = {
   "settings.framegen.amdGet": "Récupérer les fichiers d'AMD",
   "settings.framegen.needsDlss": "DLSS est désactivé : la génération d'images reste désactivée tant que DLSS ne tourne pas.",
   "settings.mouse": "Capture de la souris",
-  "settings.mouse.desc": "La fenêtre du jeu garde la souris tant qu'elle est au premier plan : la souris tourne la caméra, ses boutons visent et tirent. Alt+Tab la libère.",
+  "settings.mouse.desc": "La fenêtre du jeu garde la souris tant qu'elle est au premier plan : la souris tourne la caméra, ses boutons visent et tirent. F2 ou Alt+Tab la libère, un clic dans l'image la reprend ; la barre de titre marche toujours.",
   "settings.applied.line": "Ligne de commande",
   "settings.language": "Langue",
   "settings.language.desc": "La langue du lanceur, appliquée tout de suite.",
@@ -396,7 +396,7 @@ export const fr: Dict = {
   "help.framegen.p2": "RTX 40/50 : NVIDIA DLSS Frame Generation. RTX 20/30 : génération d'images FSR 3 d'AMD (2x), dont les fichiers viennent d'AMD. Pas proposée sur les cartes AMD et Intel.",
   "help.framegen.p3": "Les fichiers de NVIDIA (Streamline) sont récupérés dans la publication de NVIDIA, ceux d'AMD sur le GitHub d'AMD (leurs licences ne nous permettent pas de les fournir). Le titre de la fenêtre du jeu montre alors « fps · affichées ».",
   "help.controls": "Clavier et souris",
-  "help.controls.p1": "Le jeu ne lit qu'une manette : le clavier et la souris en jouent une, comme sur PC. Une manette marche toujours aussi, en même temps. Avec « Capture de la souris », la fenêtre du jeu garde la souris tant qu'elle est au premier plan ; Alt+Tab la libère.",
+  "help.controls.p1": "Le jeu ne lit qu'une manette : le clavier et la souris en jouent une, comme sur PC. Une manette marche toujours aussi, en même temps. Avec « Capture de la souris », la fenêtre du jeu garde la souris tant qu'elle est au premier plan ; F2 ou Alt+Tab la libère, un clic dans l'image la reprend.",
   "help.controls.p2": "À pied et en véhicule, les touches ne font pas la même chose. F (monter ou descendre d'un véhicule) passe de l'un à l'autre ; si vous n'êtes pas monté, avez été éjecté ou qu'une mission commence en véhicule (le bateau), appuyez sur V. Le titre de la fenêtre montre le mode quelques secondes, et sa première note d'une partie rappelle V.",
   "help.controls.p3":
     "AZERTY ou QWERTZ : les touches sont lues par position (ZQSD pour avancer) ; Réglages, « Disposition du clavier », pour les lire par lettre imprimée. Avancé : VICTORY_KEYMAP=<fichier> change les touches (voir series-s/reglages.json, « controles »).",

@@ -302,7 +302,7 @@ export const en = {
   "settings.framegen.amdGet": "Get AMD's files",
   "settings.framegen.needsDlss": "DLSS is off: frame generation stays off until DLSS runs.",
   "settings.mouse": "Mouse capture",
-  "settings.mouse.desc": "The game window keeps the mouse while it is in front: the mouse turns the camera, its buttons aim and fire. Alt+Tab leaves it.",
+  "settings.mouse.desc": "The game window keeps the mouse while it is in front: the mouse turns the camera, its buttons aim and fire. F2 or Alt+Tab frees it, a click in the picture takes it back; the title bar always works.",
   "settings.applied.line": "Command line",
   "settings.language": "Language",
   "settings.language.desc": "The launcher's language, applied right away.",
@@ -397,7 +397,7 @@ export const en = {
   "help.framegen.p2": "RTX 40/50: NVIDIA DLSS Frame Generation. RTX 20/30: AMD FSR 3 frame generation (2x), whose files come from AMD. Not offered on AMD and Intel cards.",
   "help.framegen.p3": "NVIDIA's files (Streamline) are fetched from NVIDIA's own release, AMD's from AMD's GitHub (their licences don't let us ship them). The game window's title then shows “fps · shown”.",
   "help.controls": "Keyboard and mouse",
-  "help.controls.p1": "The game reads a controller only: the keyboard and the mouse play one, as on PC. A controller always works too, alongside. With “Mouse capture” on, the game window keeps the mouse while it is in front; Alt+Tab leaves it.",
+  "help.controls.p1": "The game reads a controller only: the keyboard and the mouse play one, as on PC. A controller always works too, alongside. With “Mouse capture” on, the game window keeps the mouse while it is in front; F2 or Alt+Tab frees it, a click in the picture takes it back.",
   "help.controls.p2": "On foot and in a vehicle the keys do different things. F (enter or exit a vehicle) switches between the two; if you didn't get in, got thrown out, or a mission starts in a vehicle (the boat), press V. The window's title shows the mode for a few seconds, and its first note of a game says V is there.",
   "help.controls.p3":
     "AZERTY or QWERTZ: the keys are by place (ZQSD to move); Settings, “Keyboard layout”, to read them by printed letter. Advanced: VICTORY_KEYMAP=<file> rebinds keys (see series-s/reglages.json, “controles”).",
