@@ -183,6 +183,16 @@ struct Snapshot {
     moteur: Option<Moteur>,
 }
 
+/// A key of lanceur.json for the chosen engine: its preparation is its own (its caches are). The first engine keeps
+/// the plain keys (what earlier versions wrote); the others « key@id ».
+fn engine_key(p: &Paths, s: &Settings, k: &str) -> String {
+    let ids = Reglages::load(p).ok().and_then(|r| Some((r.moteur(s)?.id.clone(), r.moteurs.first()?.id.clone())));
+    match ids {
+        Some((id, first)) if id != first => format!("{k}@{id}"),
+        _ => k.to_string(),
+    }
+}
+
 fn mtime_ms(p: &Path) -> Option<u64> {
     let t = std::fs::metadata(p).ok()?.modified().ok()?;
     t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
@@ -227,12 +237,12 @@ fn snapshot(app: State<'_, App>) -> Res<Snapshot> {
         settings: SettingsView {
             game_exe: s.str("game_exe"),
             shaders_dir: s.str("shaders_dir"),
-            shaders_ready: s.bool("shaders_ready"),
-            parties: s.int("parties"),
+            shaders_ready: s.bool(&engine_key(p, &s, "shaders_ready")),
+            parties: s.int(&engine_key(p, &s, "parties")),
             dlss_dir: dlss_dir.clone(),
             dlss_mode: s.str("dlss_mode"),
-            pipelines_parties: s.int("pipelines_parties"),
-            pipelines_when: s.0.get("pipelines_when").and_then(|v| v.as_i64()),
+            pipelines_parties: s.0.get(&engine_key(p, &s, "pipelines_parties")).and_then(|v| v.as_i64()).unwrap_or(-1),
+            pipelines_when: s.0.get(&engine_key(p, &s, "pipelines_when")).and_then(|v| v.as_i64()),
             nv_cache_ok: s.bool("nv_cache_ok"),
             ancien_plan: s.str("ancien_plan"),
             pipelines_liste: s.str("pipelines_liste"),
@@ -352,9 +362,9 @@ fn game_ready(p: &Paths, s: &Settings) -> bool {
 
 /// Shaders in the cache after the last translation: lanceur.json (shaders_count), else its log.
 fn shaders_count(p: &Paths, s: &Settings) -> Option<i64> {
-    match s.0.get("shaders_count").and_then(|v| v.as_i64()) {
+    match s.0.get(&engine_key(p, s, "shaders_count")).and_then(|v| v.as_i64()) {
         Some(n) => Some(n),
-        None if s.bool("shaders_ready") => settings::shaders_count_from_log(&p.logs.join("shaders_traduction.txt")),
+        None if s.bool(&engine_key(p, s, "shaders_ready")) && engine_key(p, s, "shaders_ready") == "shaders_ready" => settings::shaders_count_from_log(&p.logs.join("shaders_traduction.txt")),
         None => None,
     }
 }
@@ -703,19 +713,19 @@ async fn run_job(handle: AppHandle, kind: String) -> Res<i32> {
                 let n = settings::shaders_count_from_log(&p.logs.join("shaders_traduction.txt"));
                 let min = Reglages::load(p).map(|r| r.jeu.shaders_min).unwrap_or(0);
                 if let Some(n) = n {
-                    s.set("shaders_count", n);
+                    s.set(&engine_key(p, &s, "shaders_count"), n);
                 }
                 let ok = n.is_none_or(|n| n >= min);
-                s.set("shaders_ready", ok);
+                s.set(&engine_key(p, &s, "shaders_ready"), ok);
             }
             "warm" if code == 0 => {
-                let n = s.int("parties");
-                s.set("pipelines_parties", n);
-                s.set("pipelines_when", sys::unix_now());
+                let n = s.int(&engine_key(p, &s, "parties"));
+                s.set(&engine_key(p, &s, "pipelines_parties"), n);
+                s.set(&engine_key(p, &s, "pipelines_when"), sys::unix_now());
             }
             "play" => {
-                let n = s.int("parties") + 1;
-                s.set("parties", n);
+                let n = s.int(&engine_key(p, &s, "parties")) + 1;
+                s.set(&engine_key(p, &s, "parties"), n);
             }
             _ => return Ok(code),
         }
