@@ -444,13 +444,15 @@ fn main() -> Result<()> {
             if let Some(what) = options.prepare.as_deref() {
                 victory_core::logging::init("info");
                 let folder = ready.exe.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-                if what != "pipelines" {
+                if matches!(what, "shaders" | "all") {
                     translate::precompile(vec![folder], options.jobs)?;
                 }
                 if what != "shaders" {
-                    // Only the pipelines earlier games drew with (early-pipelines.txt),
-                    // not every one the cache knows (80,000+, hours on a 6-core PC).
-                    warm::run(options.jobs, None, false, true, None)?;
+                    // `pipelines` and `all`: only the pipelines earlier games drew with
+                    // (early-pipelines.txt); `every-pipeline`: every one the cache knows
+                    // (80,000+, hours on a 6-core PC).
+                    let used = what != "every-pipeline";
+                    warm::run(options.jobs, None, false, used, None)?;
                     warm::into_library(options.jobs)?;
                 }
                 return Ok(());

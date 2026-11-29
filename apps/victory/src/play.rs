@@ -235,10 +235,12 @@ pub(crate) struct Play {
     pub(crate) preload: bool,
     /// Prepare with this start's settings and do not start the title (the
     /// VIctory S launcher's preparation steps): `shaders` translates every
-    /// shader of the title's folder (`victory shaders`), `pipelines` makes
-    /// the pipelines earlier runs wrote down and stores those of the start
-    /// (`victory warm`, as a preload does), `all` both.
-    #[arg(long, value_parser = ["shaders", "pipelines", "all"])]
+    /// shader of the title's folder (`victory shaders`); `pipelines` makes
+    /// only the pipelines earlier games drew with (early-pipelines.txt) and
+    /// stores them in the pipeline library (`victory warm --used`);
+    /// `every-pipeline` makes every pipeline the cache knows (`victory
+    /// warm`: hours on some PCs); `all` is `shaders`, then `pipelines`.
+    #[arg(long, value_parser = ["shaders", "pipelines", "every-pipeline", "all"])]
     pub(crate) prepare: Option<String>,
     /// Threads and processes for `--prepare` (default: each step's own).
     #[arg(long)]
