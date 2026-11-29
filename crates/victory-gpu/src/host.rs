@@ -3725,8 +3725,6 @@ pub(crate) mod aside;
 pub(crate) mod awake;
 mod card_steps;
 pub(crate) mod indirects;
-#[cfg(feature = "diagnostics")]
-mod panel;
 mod place;
 mod send;
 pub(crate) use send::{goes_as_words, words_under};
@@ -8785,8 +8783,6 @@ struct Presenter {
     ahead: Vec<(HostList, u64)>,
     hwnd: HWND,
     meter: Meter,
-    #[cfg(feature = "diagnostics")]
-    panel: panel::Panel,
 }
 
 /// The frame rate, shown in the window's caption every second and logged
@@ -8798,8 +8794,6 @@ struct Meter {
     copy_stats_frames: u64,
     drawn: u64,
     logged: std::time::Instant,
-    /// The caption the window had, once read.
-    caption: Option<Vec<u16>>,
 }
 
 impl Meter {
@@ -8812,14 +8806,7 @@ impl Meter {
             copy_stats_frames: 0,
             drawn: crate::draw::drawn(),
             logged: now,
-            caption: None,
         }
-    }
-
-    /// Whether the next frame counted makes the frame-rate line.
-    #[cfg(feature = "diagnostics")]
-    fn line_due(&self) -> bool {
-        self.since.elapsed() >= std::time::Duration::from_secs(1)
     }
 
     /// Counts a presented frame.
@@ -9067,17 +9054,11 @@ impl Meter {
                 }
             }
         }
-        if self.caption.is_none() {
-            // The window's own text, read without a message.
-            let mut buffer = vec![0u16; 512];
-            // SAFETY: a window handle and a buffer of that length.
-            let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
-            buffer.truncate(n.max(0) as usize);
-            self.caption = Some(buffer);
-        }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | VIctory {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        // Sagouindupm | VIctory: our own text in place of the title's, and the
+        // title bar in our colours (the frame rate is shown there, nowhere on
+        // the picture).
+        paint_caption(hwnd.0 as usize);
+        let mut text: Vec<u16> = caption_text(fps, ms).encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and
@@ -9220,8 +9201,8 @@ impl Host {
             let probe = if slot.is_some() { None } else { crate::capture::probe(&self.device, list, texture) };
             #[cfg(feature = "diagnostics")]
             let watched = crate::popwatch::take(&self.device, list, texture);
-            #[cfg(feature = "diagnostics")]
-            p.panel.draw(self, copy, &back, (width, height), format);
+            // (Sagouindupm | VIctory: nothing of ours is drawn over the title's
+            // picture; the window's title says the frame rate.)
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             list.ResourceBarrier(&[
@@ -9259,8 +9240,6 @@ impl Host {
             let mut showing = crate::timeline::span("the host's Present");
             let shown = p.swap_chain.Present(0, DXGI_PRESENT(0));
             showing.next("the frame meter");
-            #[cfg(feature = "diagnostics")]
-            p.panel.frame(p.meter.line_due());
             p.meter.frame(p.hwnd);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -9320,8 +9299,6 @@ impl Host {
                 ahead: Vec::new(),
                 hwnd,
                 meter: Meter::new(),
-                #[cfg(feature = "diagnostics")]
-                panel: panel::Panel::new(),
             })
         }
     }
@@ -9826,7 +9803,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("VIctory"),
+            w!("Sagouindupm | VIctory"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -10685,3 +10662,37 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
     }
 }
 
+/// The window's title: Sagouindupm | VIctory, then the frame rate and the
+/// time of a frame.
+fn caption_text(fps: f64, ms: f64) -> String {
+    format!("Sagouindupm | VIctory  {fps:.0} fps  {ms:.1} ms")
+}
+
+/// The title bar in pink (#FF3C78) with white text (DWM attributes of
+/// Windows 11; older systems ignore them). Once per window.
+fn paint_caption(hwnd: usize) {
+    static PAINTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if PAINTED.swap(hwnd, Ordering::Relaxed) == hwnd {
+        return;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attribute: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+    // COLORREF is 0x00BBGGRR. DWMWA_BORDER_COLOR 34, DWMWA_CAPTION_COLOR 35,
+    // DWMWA_TEXT_COLOR 36.
+    const CAPTION: u32 = 0x0078_3CFF; // #FF3C78
+    const TEXT: u32 = 0x00FF_FFFF;
+    for (attribute, colour) in [(35u32, CAPTION), (34, CAPTION), (36, TEXT)] {
+        // SAFETY: a window handle and a 4-byte value.
+        unsafe { DwmSetWindowAttribute(hwnd as isize, attribute, (&raw const colour).cast(), 4) };
+    }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    #[test]
+    fn our_name_first_then_the_frame_rate() {
+        assert_eq!(super::caption_text(14.4, 69.3), "Sagouindupm | VIctory  14 fps  69.3 ms");
+    }
+}

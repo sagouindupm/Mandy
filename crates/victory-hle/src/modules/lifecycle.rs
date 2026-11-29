@@ -111,13 +111,18 @@ pub extern "system" fn CreateWindowExW(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
-    // SAFETY: the title's own arguments, forwarded (the size fitted).
+    let name = if ours(parent, style) { OUR_NAME } else { name };
+    // SAFETY: the title's own arguments, forwarded (the size fitted, our
+    // name on its main window).
     let hwnd = unsafe {
         wm::CreateWindowExW(
             ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
         )
     };
     hook(hwnd);
+    if ours(parent, style) {
+        paint(hwnd);
+    }
     hwnd
 }
 
@@ -137,14 +142,49 @@ pub extern "system" fn CreateWindowExA(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
-    // SAFETY: the title's own arguments, forwarded (the size fitted).
+    let name = if ours(parent, style) { OUR_NAME_A } else { name };
+    // SAFETY: the title's own arguments, forwarded (the size fitted, our
+    // name on its main window).
     let hwnd = unsafe {
         wm::CreateWindowExA(
             ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
         )
     };
     hook(hwnd);
+    if ours(parent, style) {
+        paint(hwnd);
+    }
     hwnd
+}
+
+/// The name the title's main window gets in place of its own (the frame
+/// rate follows it once frames are shown: `victory-gpu`'s caption).
+const OUR_NAME: PCWSTR = w!("Sagouindupm | VIctory");
+const OUR_NAME_A: PCSTR = c"Sagouindupm | VIctory".as_ptr().cast();
+
+/// A top-level window with a title bar: the title's main window.
+fn ours(parent: HWND, style: u32) -> bool {
+    parent.is_null() && style & wm::WS_CAPTION == wm::WS_CAPTION
+}
+
+/// The title bar in pink (#FF3C78) with white text (DWM attributes of
+/// Windows 11; older systems ignore them).
+fn paint(hwnd: HWND) {
+    if hwnd.is_null() {
+        return;
+    }
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: HWND, attribute: u32, value: *const c_void, size: u32) -> i32;
+    }
+    // COLORREF is 0x00BBGGRR. DWMWA_BORDER_COLOR 34, DWMWA_CAPTION_COLOR 35,
+    // DWMWA_TEXT_COLOR 36.
+    const CAPTION: u32 = 0x0078_3CFF;
+    const TEXT: u32 = 0x00FF_FFFF;
+    for (attribute, colour) in [(35u32, CAPTION), (34, CAPTION), (36, TEXT)] {
+        // SAFETY: a window handle and a 4-byte value.
+        unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const colour).cast(), 4) };
+    }
 }
 
 /// A console title sizes its window to its render target (
