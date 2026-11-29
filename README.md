@@ -50,6 +50,6 @@ launcher. `cargo build --release --locked -p victory` builds the engine;
 
 Built on the work of the VIctory family of projects and their contributors: Marvisak/VIctory,
 trustno1-coder/VIctory-NVIDIA, KyleS98, readmet3xt-lab/foxhound, fxceless, avatarmanz, Vice-Tay,
-DoubleGhosty, Maykzera, vix0e0e, WASDeKeys, and everyone credited in the commit history.
+DoubleGhosty, Maykzera, vix0e0e, WASDeKeys, Melow-code, Elijah Rosen, MMaddoux, Xiaobonor, and everyone credited in the commit history.
 
 GPL-3.0-or-later, see [LICENSE](LICENSE).

@@ -370,7 +370,9 @@ fn mouse_held_by(hwnd: HWND) -> bool {
 }
 
 fn capture_mouse(hwnd: HWND, active: bool) {
-    if !enabled("VICTORY_MOUSE_CAPTURE") { return; }
+    if super::gameinput::native_mouse_enabled() || !enabled("VICTORY_MOUSE_CAPTURE") {
+        return;
+    }
     let active = active && !MOUSE_FREED.load(Ordering::Relaxed) && !WINDOW_MOVING.load(Ordering::Relaxed);
     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: runs on the window thread; local geometry, balanced cursor count.
@@ -404,7 +406,9 @@ fn capture_mouse(hwnd: HWND, active: bool) {
 }
 
 pub(super) fn captured_mouse_delta() -> Option<(i64, i64)> {
-    if !enabled("VICTORY_MOUSE_CAPTURE") { return None; }
+    if super::gameinput::native_mouse_enabled() || !enabled("VICTORY_MOUSE_CAPTURE") {
+        return None;
+    }
     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: sampling and warping serialize with capture/focus messages.
     unsafe {
@@ -590,6 +594,7 @@ fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
             capture_mouse(hwnd, true);
         }
     }
+    super::gameinput::register_raw_mouse(hwnd);
 }
 
 extern "system" fn window_proc(
@@ -600,6 +605,7 @@ extern "system" fn window_proc(
 ) -> LRESULT {
     if message == wm::WM_SETCURSOR
         && (lparam as u16) == wm::HTCLIENT as u16
+        && !super::gameinput::native_mouse_enabled()
         && super::gameinput::mnk::enabled()
         && unsafe { wm::GetForegroundWindow() } == hwnd
     {
@@ -613,8 +619,99 @@ extern "system" fn window_proc(
     if message == wm::WM_SETFOCUS {
         english_input();
     }
+    // A user close (close button, Alt+F4, window or taskbar menu); a
+    // console title never sees one, nor a WM_CLOSE from it.
+    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
+        super::gameinput::on_window_unfocused(hwnd);
+        end_title("window closed", Box::new(|| {}));
+        return 0;
+    }
+    // Alt or F10 puts a window into menu mode: the system runs a modal menu
+    // loop on the thread that owns the window, which is the title's. The
+    // title then stops (no frames, no input) until a key ends the loop, and
+    // nothing shows it, since the window has no menu bar;
+    // the title aborts itself about half a minute later. A console has no window
+    // menu. The mouse still opens it from the title bar.
+    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_KEYMENU as usize {
+        return 0;
+    }
+    let f1_open = victory_gpu::SETTINGS_MENU_OPEN.load(Ordering::Relaxed);
     match message {
-        wm::WM_KILLFOCUS | wm::WM_NCDESTROY => capture_mouse(hwnd, false),
+        wm::WM_SETCURSOR => {
+            if super::gameinput::native_mouse_enabled()
+                && (lparam & 0xffff) == wm::HTCLIENT as isize
+            {
+                // SAFETY: hides cursor during live gameplay capture; restores standard
+                // arrow cursor whenever released (Map / Pause / Frontend / F1 menu).
+                unsafe {
+                    if super::gameinput::mouse_captured() {
+                        wm::SetCursor(std::ptr::null_mut());
+                    } else {
+                        wm::SetCursor(wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW));
+                    }
+                }
+                return 1;
+            }
+        }
+        wm::WM_INPUT => {
+            if super::gameinput::mouse_captured() {
+                super::gameinput::on_raw_input(hwnd, lparam);
+                return 0;
+            }
+        }
+        wm::WM_LBUTTONDOWN if !f1_open => {
+            if super::gameinput::on_client_lbutton_down(hwnd) {
+                return 0;
+            }
+            // A click in the picture takes the mouse back (after a click on the title bar, a move or F2).
+            if !mouse_held_by(hwnd) {
+                MOUSE_FREED.store(false, Ordering::Relaxed);
+                capture_mouse(hwnd, true);
+            }
+        }
+        wm::WM_LBUTTONUP => {
+            super::gameinput::on_lbutton_up();
+        }
+        wm::WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) as u16) as i16;
+            if super::gameinput::mouse_captured() {
+                super::gameinput::on_mouse_wheel(delta);
+                return 0;
+            }
+            // The PC layout's wheel (`gameinput::keymap`).
+            super::gameinput::wheel(delta);
+        }
+        // Native mouse aiming's keys, only while it is on. Upstream's F8 and F9 are
+        // Neo's already (F8 a soft texture flush, F7 a hard one, F9 a frame capture;
+        // F1 the menu, F3 the panel): here F5 and F6, which nothing reads (F4 is
+        // beside Alt+F4, F10 opens the window menu, F12 is the debugger's).
+        wm::WM_KEYDOWN
+            if (lparam & (1 << 30)) == 0 && !f1_open && super::gameinput::native_mouse_enabled() =>
+        {
+            match wparam as u32 {
+                0x75 => {
+                    // VK_F6 toggles vehicle camera auto-center bypass
+                    crate::mousehook::toggle_vehicle_auto_center();
+                    return 0;
+                }
+                0x74 => {
+                    // VK_F5 toggles manual capture override
+                    super::gameinput::toggle_user_mouse_capture(hwnd);
+                    return 0;
+                }
+                0xDB => {
+                    // '[' decreases sensitivity
+                    super::gameinput::adjust_mouse_sensitivity(1.0 / 1.15);
+                    return 0;
+                }
+                0xDD => {
+                    // ']' increases sensitivity
+                    super::gameinput::adjust_mouse_sensitivity(1.15);
+                    return 0;
+                }
+                _ => {}
+            }
+        }
         wm::WM_ACTIVATE => {
             let how = (wparam & 0xffff) as u32;
             let active = how != wm::WA_INACTIVE;
@@ -643,7 +740,12 @@ extern "system" fn window_proc(
             }
         }
         // Only a held mouse follows the window (its new place or size).
-        wm::WM_MOVE | wm::WM_SIZE if mouse_held_by(hwnd) => capture_mouse(hwnd, true),
+        wm::WM_MOVE | wm::WM_SIZE => {
+            if mouse_held_by(hwnd) {
+                capture_mouse(hwnd, true);
+            }
+            super::gameinput::refresh_cursor_clip(hwnd);
+        }
         wm::WM_ENTERSIZEMOVE => {
             WINDOW_MOVING.store(true, Ordering::Relaxed);
             capture_mouse(hwnd, false);
@@ -673,24 +775,18 @@ extern "system" fn window_proc(
             MOUSE_FREED.store(freed, Ordering::Relaxed);
             capture_mouse(hwnd, !freed);
         }
-        // The PC layout's wheel (`gameinput::keymap`).
-        wm::WM_MOUSEWHEEL => super::gameinput::wheel((wparam >> 16) as u16 as i16),
+        wm::WM_ACTIVATEAPP if wparam == 0 => {
+            super::gameinput::on_window_unfocused(std::ptr::null_mut());
+        }
+        wm::WM_KILLFOCUS => {
+            capture_mouse(hwnd, false);
+            super::gameinput::on_window_unfocused(std::ptr::null_mut());
+        }
+        wm::WM_NCDESTROY => {
+            capture_mouse(hwnd, false);
+            super::gameinput::on_window_unfocused(hwnd);
+        }
         _ => {}
-    }
-    // A user close (close button, Alt+F4, window or taskbar menu); a
-    // console title never sees one, nor a WM_CLOSE from it.
-    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
-        end_title("window closed", Box::new(|| {}));
-        return 0;
-    }
-    // Alt or F10 puts a window into menu mode: the system runs a modal menu
-    // loop on the thread that owns the window, which is the title's. The
-    // title then stops (no frames, no input) until a key ends the loop, and
-    // nothing shows it, since the window has no menu bar;
-    // the title aborts itself about half a minute later. A console has no window
-    // menu. The mouse still opens it from the title bar.
-    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_KEYMENU as usize {
-        return 0;
     }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {

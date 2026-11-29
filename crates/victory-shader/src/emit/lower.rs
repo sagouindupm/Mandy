@@ -763,6 +763,35 @@ pub fn with_program<T>(hash: &str, f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The pixel programs whose loops may run 4,096 iterations and not the 128 a pixel loop is cut
+/// at ([`Lower::count_iteration`]): `VICTORY_LONG_LOOPS` (a list of the 16 hex digits run logs
+/// name programs by; `0`: none), unset the title's three that fill the environment BRDF table
+/// (`PS_IntegrateEnvBRDF`, its `_Beckmann` and its `_ThinFilm`: `a467d848ace5810d`,
+/// `8992ac65c3b6b5eb`, `f9b6e2728e0628b0`). Each runs three loops of 1,024 samples a pixel over
+/// a small table, once; cut at 128 the table was never written and the indirect light came out
+/// at half to two thirds of the console's. Found by gtport646 (KyleS98/VIctory-Neo issue 3:
+/// with a cap of 4,096 the cell's paper went from 0.66/0.45/0.38 of the console's to
+/// 0.94/0.75/0.65, eight launches, no device lost). Named programs only: the cap is there
+/// because loops that read counts the host has not got yet ran to it in every lane and lost
+/// the card. Part of the translation: the shader cache keys on the switch.
+const LONG_LOOP_PROGRAMS: [&str; 3] = ["a467d848ace5810d", "8992ac65c3b6b5eb", "f9b6e2728e0628b0"];
+
+fn long_loops() -> bool {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let list = LIST.get_or_init(|| match std::env::var("VICTORY_LONG_LOOPS") {
+        Err(_) => LONG_LOOP_PROGRAMS.iter().map(|h| (*h).to_owned()).collect(),
+        Ok(v) => v
+            .split(',')
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty() && h != "0")
+            .collect(),
+    });
+    !list.is_empty() && PROGRAM.with(|p| {
+        let p = p.borrow();
+        !p.is_empty() && list.iter().any(|h| p.starts_with(h.as_str()))
+    })
+}
+
 fn lds_bounds_exempt() -> bool {
     static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let list = LIST.get_or_init(|| match std::env::var("VICTORY_LDS_BOUNDS_EXEMPT") {
@@ -1695,14 +1724,25 @@ pub(super) fn with_local_waves_any<R>(f: impl FnOnce() -> R) -> R {
 /// a wave-wide result as data for the whole console wave (a tile's maximum,
 /// say, with one wave per thread group) gets its half's result. It is used
 /// only for programs that do not translate otherwise.
+#[cfg(test)]
+pub(super) fn in_folded() -> bool {
+    FOLDED.get()
+}
+
 /// Lowers a folded program (`crate::fold`): one host wave is one console wave, so a mask
 /// written in a block every lane runs is a ballot of every console lane's bit, whatever
 /// lanes it holds outside EXEC ([`Lower::mask_dword`]).
 pub(super) fn with_folded<R>(f: impl FnOnce() -> R) -> R {
-    let was = FOLDED.replace(true);
-    let r = f();
-    FOLDED.set(was);
-    r
+    // (put back when `f` panics too: pipeline workers catch that and go on to other programs on
+    // this thread)
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FOLDED.set(self.0);
+        }
+    }
+    let _was = Reset(FOLDED.replace(true));
+    f()
 }
 
 pub(super) fn with_local_waves<R>(f: impl FnOnce() -> R) -> R {
@@ -8041,9 +8081,17 @@ impl<'a> Lower<'a> {
             }
             "s_lshl1_add_u32" | "s_lshl2_add_u32" | "s_lshl3_add_u32" | "s_lshl4_add_u32" => {
                 let (a, b) = (src32(self, 0)?, src32(self, 1)?);
-                let k = self.s.m.i32(u32::from(name.as_bytes()[6] - b'0'));
-                let t = self.s.m.bin(c, Bin::Shl, a, k);
-                (self.s.m.bin(c, Bin::Add, t, b), None)
+                let shift = u32::from(name.as_bytes()[6] - b'0');
+                let (up, down) = (self.s.m.i32(shift), self.s.m.i32(32 - shift));
+                let t = self.s.m.bin(c, Bin::Shl, a, up);
+                let r = self.s.m.bin(c, Bin::Add, t, b);
+                // SCC is the carry out of the whole sum, for an s_addc_u32: bits the
+                // shift loses, or the addition wraps.
+                let lost = self.s.m.bin(c, Bin::LShr, a, down);
+                let zero = self.s.m.i32(0);
+                let lost = self.s.m.cmp(c, pred::NE, lost, zero);
+                let wraps = self.s.m.cmp(c, pred::IULT, r, t);
+                (r, Some(self.s.m.bin(c, Bin::Or, lost, wraps)))
             }
             "s_min_u32" | "s_max_u32" | "s_min_i32" | "s_max_i32" => {
                 let (a, b) = (src32(self, 0)?, src32(self, 1)?);
@@ -14932,6 +14980,8 @@ impl<'a> Lower<'a> {
         // loop cut at 64 it ran 90 frames. Raise them again once shaders
         // stop reading data that is not there yet.)
         let limit = match super::loop_limit() {
+            // (the environment BRDF table's programs: [`long_loops`])
+            LOOP_LIMIT if self.s.pixel && long_loops() => 1 << 12,
             LOOP_LIMIT if self.s.pixel => 1 << 7,
             LOOP_LIMIT if self.s.mesh.is_some() || self.s.threads.is_none() => 1 << 8,
             LOOP_LIMIT => 1 << 12,
@@ -14982,9 +15032,9 @@ impl<'a> Lower<'a> {
         e
     }
 
-    fn fill_phis(&mut self) -> Result<(), Stop> {
+    fn fill_mask_phis(&mut self) -> Result<(), Stop> {
         let p = self.x.p;
-        // Lane-mask joins first (what an edge brings may ask for more joins,
+        // Lane-mask joins (what an edge brings may ask for more joins,
         // of masks and of numbers): each edge's mask as the structure
         // tracked it, a constant or a scalar-built one included.
         let st = self.x.st;
@@ -15004,6 +15054,12 @@ impl<'a> Lower<'a> {
             }
             self.s.m.set_phi(v, incoming);
         }
+        Ok(())
+    }
+
+    fn fill_phis(&mut self) -> Result<(), Stop> {
+        let p = self.x.p;
+        self.fill_mask_phis()?;
         // A join that only another join reads is read wherever that one is. Left
         // unmarked, a value without a DXIL form coming into it became zero without a
         // word (the looked-up tint of the material resolve programs, whose size
@@ -15122,6 +15178,9 @@ impl<'a> Lower<'a> {
             }
             self.s.m.set_phi(v, incoming);
         }
+        // (a join of numbers one of which is a lane mask takes that mask's ballot, which may ask
+        // for lane-mask joins nothing else read)
+        self.fill_mask_phis()?;
         for (phi, incoming) in std::mem::take(&mut self.counters).into_values() {
             self.s.m.set_phi(phi, incoming);
         }
@@ -15666,6 +15725,52 @@ mod tests {
             vec![constants, root(RootType::Table, 4, 1)],
             vec![buffer],
         )
+    }
+
+    /// `s_lshl1_add_u32` to `s_lshl4_add_u32` leave the carry out of the whole sum in SCC,
+    /// which `s_addc_u32` adds to the high dword of an address.
+    #[test]
+    fn shift_and_add_leave_their_carry_in_scc() {
+        let mut body = Vec::new();
+        for op in 0x2E..=0x31 {
+            body.extend([
+                0x8006_0100 | op << 23, // s_lshl<n>_add_u32 s6, s0, s1
+                0x8207_8080,            // s_addc_u32 s7, 0, 0
+                0x7E00_0207,            // v_mov_b32 v0, s7
+                0xE070_0000,
+                0x8002_0000, // buffer_store_dword v0, off, s[8:11], 0
+            ]);
+        }
+        INSPECT_OFFSETS.set(Some(|m| {
+            let stored: Vec<_> = m.call_args("dx.op.rawBufferStore.i32").map(|a| a[4]).collect();
+            assert_eq!(stored.len(), 5, "one store each, and the one `lower_valu` ends with");
+            for (a, b) in [
+                (0, 0),
+                (1, 2),
+                (0x1000_0000, 0),
+                (0x2000_0000, 0),
+                (0x4000_0000, 0),
+                (0x8000_0000, 0),
+                (0x7FFF_FFFF, 1),
+                (0x7FFF_FFFF, 2),
+                (0x0FFF_FFFF, 15),
+                (0x0FFF_FFFF, 16),
+                (0, u32::MAX),
+                (1, u32::MAX),
+                (u32::MAX, u32::MAX),
+            ] {
+                for (shift, &carry) in (1..=4).zip(&stored) {
+                    let sum = (u64::from(a) << shift) + u64::from(b);
+                    assert_eq!(
+                        m.address_value(carry, &[a, b]),
+                        Some(u32::from(sum > u64::from(u32::MAX))),
+                        "({a:#x} << {shift}) + {b:#x}"
+                    );
+                }
+            }
+        }));
+        lower_valu(&body).unwrap();
+        assert!(INSPECT_OFFSETS.get().is_none());
     }
 
     #[test]
