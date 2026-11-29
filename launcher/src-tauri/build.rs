@@ -13,7 +13,9 @@ const SIZES: &[u32] = &[16, 24, 32, 48, 64, 128, 256];
 const DETAILED_FROM: u32 = 48;
 
 fn main() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Read when the script runs: a moved checkout keeps working.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let dir = Path::new(&manifest);
     let assets = dir.join("..").join("src").join("assets");
     let (small, detailed) = (assets.join("sagouin-small.svg"), assets.join("sagouin.svg"));
     let (small_tree, detailed_tree) = (load(&small), load(&detailed));
