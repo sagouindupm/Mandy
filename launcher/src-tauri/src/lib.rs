@@ -628,7 +628,10 @@ fn build_spec(app: &App, kind: &str) -> Res<Spec> {
                     });
                     match step {
                         Some(st) => {
-                            let line = line_plan(p, &r, &s, m, &st.args, &st.env);
+                            // The game's own switches first: they are part of the shader cache's key.
+                            let mut env = m.commande.env.clone();
+                            env.extend(st.env.clone());
+                            let line = line_plan(p, &r, &s, m, &st.args, &env);
                             cmd = Command::new(&line.exe);
                             cmd.args(&line.args);
                             line.env.apply(&mut cmd);
