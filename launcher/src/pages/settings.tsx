@@ -1,4 +1,5 @@
-import { Camera, Copy, Download, FolderOpen, Info, MessageSquareHeart, TriangleAlert } from "lucide-react"
+import * as React from "react"
+import { Camera, Copy, Download, FolderOpen, Info, MessageSquareHeart, RefreshCw, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 
 import type { Ctx } from "@/App"
@@ -8,6 +9,7 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
 import { Switch } from "@/components/ui/switch"
+import { api, type EngineUpdate, type Moteur } from "@/lib/api"
 import { type Key, LANGS, type Lang, useI18n } from "@/i18n"
 
 function PathField({ value, empty }: { value: string; empty: string }) {
@@ -18,6 +20,92 @@ function PathField({ value, empty }: { value: string; empty: string }) {
     >
       <span className="truncate">{value || <span className="font-sans text-muted-foreground">{empty}</span>}</span>
     </div>
+  )
+}
+
+/** « Engine »: which known build runs the game (« moteurs » in reglages.json), its source and whether it has an
+ * update; and which pipelines the preparation builds. */
+function EngineCard({ ctx }: { ctx: Ctx }) {
+  const { t, lang } = useI18n()
+  const { snap } = ctx
+  const [updates, setUpdates] = React.useState<EngineUpdate[] | null>(null)
+  const [checking, setChecking] = React.useState(false)
+  if (snap.moteurs.length === 0) return null
+  const cur = snap.moteur ?? snap.moteurs[0]
+  const busy = ctx.running !== null
+  const pick = async (id: string) => {
+    try {
+      await api.setEngine(id)
+      await ctx.refresh()
+    } catch (e) {
+      toast.error(String(e))
+    }
+  }
+  const check = async () => {
+    setChecking(true)
+    try {
+      setUpdates(await api.engineUpdates())
+    } catch (e) {
+      toast.error(String(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+  const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString(lang === "fr" ? "fr-FR" : "en-GB") : "?")
+  const up = updates?.find((u) => u.id === cur.id)
+  const resume = (m: Moteur) => (lang === "fr" ? m.resume : m.resume_en || m.resume)
+  const own = cur.style !== "maison"
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-6">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex items-center gap-3">
+            <CardTitle>{t("engine.title")}</CardTitle>
+            {up && (
+              <StateBadge
+                level={up.error ? "warn" : up.upToDate ? "ok" : "info"}
+                label={up.error ? t("engine.checkFailed") : up.upToDate ? t("engine.upToDate") : t("engine.update", { date: day(up.date) })}
+              />
+            )}
+          </div>
+          <CardDescription>{t("engine.desc")}</CardDescription>
+        </div>
+        <Button variant="secondary" size="sm" onClick={check} disabled={checking}>
+          <RefreshCw strokeWidth={2} className={checking ? "animate-spin" : ""} />
+          {checking ? t("engine.checking") : t("engine.check")}
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-6">
+        <ChoiceRow
+          label={t("engine.pick")}
+          desc={resume(cur)}
+          value={cur.id}
+          onChange={pick}
+          disabled={busy}
+          items={snap.moteurs.map((m) => ({ value: m.id, label: m.nom }))}
+        />
+        <ChoiceRow
+          label={t("engine.pipelines")}
+          desc={t("engine.pipelines.desc")}
+          value={snap.settings.pipelinesTous ? "all" : "used"}
+          onChange={(v) => ctx.setOption("pipelines_tous", v === "all")}
+          disabled={busy}
+          items={[
+            { value: "used", label: t("engine.pipelines.used") },
+            { value: "all", label: t("engine.pipelines.all") },
+          ]}
+        />
+      </div>
+      {cur.source.depot && (
+        <p className="text-[12px] text-muted-foreground">{t("engine.source", { repo: cur.source.commit.slice(0, 7), date: day(cur.source.date) })}</p>
+      )}
+      {own && (
+        <p className="flex items-center gap-2 text-[12.5px] text-white/80">
+          <Info className="size-3.5 shrink-0" strokeWidth={2} />
+          {t("engine.ownSettings", { count: Object.entries(cur.commande.env ?? {}).length })}
+        </p>
+      )}
+    </Card>
   )
 }
 
@@ -394,6 +482,7 @@ export function SettingsPage({ ctx }: { ctx: Ctx }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <EngineCard ctx={ctx} />
       <ProfileCard ctx={ctx} />
       <div className="grid grid-cols-2 gap-6">
         <NeoCard ctx={ctx} dlssUsable={snap.dlssOk && rtx} />

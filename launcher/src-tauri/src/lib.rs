@@ -22,7 +22,7 @@ use jobs::{Jobs, Spec};
 use msg::Msg;
 use paths::Paths;
 use profile::{Hardware, Profile};
-use settings::{DlssMode, GameCheck, Reglages, SeriesSSize, Settings, choice, framegen_dir, neo_plan, streamline_dir, write_victory_toml};
+use settings::{DlssMode, GameCheck, Moteur, Reglages, SeriesSSize, Settings, choice, framegen_dir, line_plan, streamline_dir, write_victory_toml};
 
 struct App {
     paths: Paths,
@@ -91,6 +91,9 @@ struct SettingsView {
     res_x: String,
     fps_cap: String,
     lumiere: String,
+    /// The engine chosen (« moteur »), and every pipeline prepared rather than those earlier games used (« pipelines_tous »).
+    moteur: String,
+    pipelines_tous: bool,
 }
 
 /// Frame generation on this PC (« framegen » in reglages.json).
@@ -175,6 +178,9 @@ struct Snapshot {
     warm_done: bool,
     cache_dir: String,
     cache_inherited: bool,
+    /// The engines the launcher can start (« moteurs » in reglages.json), and the one chosen.
+    moteurs: Vec<Moteur>,
+    moteur: Option<Moteur>,
 }
 
 fn mtime_ms(p: &Path) -> Option<u64> {
@@ -241,6 +247,8 @@ fn snapshot(app: State<'_, App>) -> Res<Snapshot> {
             res_x: choice(&s, "res_x"),
             fps_cap: choice(&s, "fps_cap"),
             lumiere: choice(&s, "lumiere"),
+            moteur: s.str("moteur"),
+            pipelines_tous: s.bool("pipelines_tous"),
         },
         game_ok: game_ready(p, &s),
         game_check: game_check(p, &s),
@@ -268,6 +276,8 @@ fn snapshot(app: State<'_, App>) -> Res<Snapshot> {
         warm_done: false,
         cache_dir: String::new(),
         cache_inherited: std::env::var_os("VICTORY_CACHE_DIR").is_some_and(|v| !v.is_empty()),
+        moteurs: Vec::new(),
+        moteur: None,
     };
     if let Ok(r) = &reglages {
         let streamline = streamline_dir(p, r, &s);
@@ -302,11 +312,15 @@ fn snapshot(app: State<'_, App>) -> Res<Snapshot> {
         let prof = settings::profile(r, &hw);
         let text = profile_text(&prof, &s, r, snap.dlss_ok);
         snap.hardware = Some(ProfileView { profile: prof, pending: facts.is_none(), text });
-        let plan = neo_plan(p, r, &s, &hw);
+        let plan = settings::plan(p, r, &s, &hw);
+        snap.exe_path = plan.exe.display().to_string();
+        snap.exe_built = plan.exe.is_file().then(|| mtime_ms(&plan.exe)).flatten();
         snap.applied = plan.shown;
         snap.play_line = plan.args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ");
-        snap.cache_dir = r.cache_dir().display().to_string();
-        snap.warm_done = r.cache_dir().join("pipelines").join("warm-done.txt").is_file();
+        snap.cache_dir = r.cache_dir(&s).display().to_string();
+        snap.warm_done = r.cache_dir(&s).join("pipelines").join("warm-done.txt").is_file();
+        snap.moteurs = r.moteurs.clone();
+        snap.moteur = r.moteur(&s).cloned();
     }
     Ok(snap)
 }
@@ -458,12 +472,86 @@ fn set_choice(app: State<'_, App>, name: String, value: String) -> Res<()> {
 /// printed letter) and « capture_souris » (the mouse captured by the game window).
 #[tauri::command]
 fn set_option(app: State<'_, App>, name: String, on: bool) -> Res<()> {
-    if !["framegen", "clavier_lettres", "capture_souris"].contains(&name.as_str()) {
+    if !["framegen", "clavier_lettres", "capture_souris", "pipelines_tous"].contains(&name.as_str()) {
         return Err(format!("Unknown option: {name}"));
     }
     let mut s = Settings::load(&app.paths);
     s.set(&name, on);
     s.save(&app.paths)
+}
+
+// ------------------------------------------------------------------ engines
+
+/// The engine the game starts with (« moteur » in lanceur.json), one of reglages.json's « moteurs ».
+#[tauri::command]
+fn set_engine(app: State<'_, App>, id: String) -> Res<()> {
+    let r = Reglages::load(&app.paths)?;
+    if !r.moteurs.iter().any(|m| m.id == id) {
+        return Err(format!("Unknown engine: {id}"));
+    }
+    let mut s = Settings::load(&app.paths);
+    s.set("moteur", id);
+    s.save(&app.paths)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EngineUpdate {
+    id: String,
+    /// The newest commit of its repository's branch, and its date.
+    latest: String,
+    date: String,
+    /// The engine shipped is built from that commit.
+    up_to_date: bool,
+    error: Option<String>,
+}
+
+/// A repository or branch name as GitHub writes them (nothing else goes into the request).
+fn safe_name(s: &str) -> bool {
+    !s.is_empty() && s.len() < 120 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)) && !s.contains("..")
+}
+
+/// For each engine with a repository: its branch's newest commit on GitHub (public API, nothing about the PC sent),
+/// against the commit it was built from.
+#[tauri::command]
+async fn engine_updates(handle: AppHandle) -> Res<Vec<EngineUpdate>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = handle.state::<App>();
+        let r = Reglages::load(&app.paths)?;
+        let mut out = Vec::new();
+        for m in r.moteurs.iter().filter(|m| !m.source.depot.is_empty()) {
+            let src = &m.source;
+            let branch = if src.branche.is_empty() { "HEAD" } else { src.branche.as_str() };
+            let mut u = EngineUpdate { id: m.id.clone(), latest: String::new(), date: String::new(), up_to_date: false, error: None };
+            if !safe_name(&src.depot) || !safe_name(branch) {
+                u.error = Some("bad repository name".into());
+                out.push(u);
+                continue;
+            }
+            let script = format!(
+                "$ProgressPreference='SilentlyContinue'; $c = Invoke-RestMethod -TimeoutSec 15 -Headers @{{'User-Agent'='VIctory-S-launcher'; 'Accept'='application/vnd.github+json'}} -Uri 'https://api.github.com/repos/{}/commits/{}'; [string]$c.sha + ' ' + [string]$c.commit.committer.date",
+                src.depot, branch
+            );
+            match sys::hidden("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output() {
+                Ok(o) if o.status.success() => {
+                    let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    let mut it = text.split_whitespace();
+                    u.latest = it.next().unwrap_or_default().to_string();
+                    u.date = it.next().unwrap_or_default().to_string();
+                    u.up_to_date = !src.commit.is_empty() && u.latest.starts_with(&src.commit);
+                    if u.latest.is_empty() {
+                        u.error = Some("no answer".into());
+                    }
+                }
+                Ok(o) => u.error = Some(String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("error").to_string()),
+                Err(e) => u.error = Some(e.to_string()),
+            }
+            out.push(u);
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ------------------------------------------------------------------ language
@@ -497,6 +585,7 @@ fn build_spec(app: &App, kind: &str) -> Res<Spec> {
         Ok(Spec { kind: kind.into(), cmd, log: log(name), game: false, capture_dir: None })
     };
     let need_exe = || if p.exe.is_file() { Ok(()) } else { Err(String::from(Msg::new("err.notBuilt"))) };
+    let need = |exe: &Path| if exe.is_file() { Ok(()) } else { Err(String::from(Msg::new("err.notBuilt"))) };
     let need_game = || match game_check(p, &s) {
         Some(c) if s.game_ok() && !c.complete => Err(c.problem_err()),
         _ if game_ready(p, &s) => Ok(()),
@@ -522,16 +611,40 @@ fn build_spec(app: &App, kind: &str) -> Res<Spec> {
         }
         // Neo's preparation, through victory play with the start's own settings (the translations depend on them):
         // the shaders of the game's folder, then the pipelines the games wrote down.
+        // An engine of its own line: its own steps (« preparer »), or a line saying it prepares itself in the game.
         "shaders" | "warm" => {
-            need_exe()?;
             need_game()?;
             let r = Reglages::load(p)?;
-            let plan = neo_plan(p, &r, &s, &hardware(app));
-            let mut cmd = Command::new(&p.exe);
-            let what = if kind == "shaders" { "shaders" } else { "pipelines" };
-            cmd.args(&plan.args).args(["--prepare", what, "--jobs"]).arg(r.shader_jobs().to_string());
-            plan.env.apply(&mut cmd);
+            let plan = settings::plan(p, &r, &s, &hardware(app));
+            need(&plan.exe)?;
+            // Every pipeline the cache knows (hours on a 6-core PC), or those earlier games drew with (minutes).
+            let what = if kind == "shaders" { "shaders" } else if s.bool("pipelines_tous") { "every-pipeline" } else { "pipelines" };
             let name = if kind == "shaders" { "shaders_traduction.txt" } else { "pipelines_warm.txt" };
+            let mut cmd;
+            match r.moteur(&s).filter(|m| m.style != "maison") {
+                Some(m) => {
+                    let step = m.preparer.iter().find(|st| st.quoi == what).or_else(|| {
+                        (what == "every-pipeline").then(|| m.preparer.iter().find(|st| st.quoi == "pipelines")).flatten()
+                    });
+                    match step {
+                        Some(st) => {
+                            let line = line_plan(p, &r, &s, m, &st.args, &st.env);
+                            cmd = Command::new(&line.exe);
+                            cmd.args(&line.args);
+                            line.env.apply(&mut cmd);
+                        }
+                        None => {
+                            cmd = sys::hidden("cmd.exe");
+                            cmd.args(["/c", "echo", &format!("{}: nothing to prepare before the game, it prepares itself while playing.", m.nom)]);
+                        }
+                    }
+                }
+                None => {
+                    cmd = Command::new(&plan.exe);
+                    cmd.args(&plan.args).args(["--prepare", what, "--jobs"]).arg(r.shader_jobs().to_string());
+                    plan.env.apply(&mut cmd);
+                }
+            }
             Ok(Spec { kind: kind.into(), cmd, log: log(name), game: false, capture_dir: None })
         }
         // NVIDIA's Streamline files for DLSS and frame generation (series-s/framegen.ps1: NVIDIA's release,
@@ -551,15 +664,15 @@ fn build_spec(app: &App, kind: &str) -> Res<Spec> {
             Ok(Spec { kind: kind.into(), cmd, log: log("fsr3_amd_fichiers.txt"), game: false, capture_dir: None })
         }
         "play" => {
-            need_exe()?;
             need_game()?;
             let r = Reglages::load(p)?;
             let (y, mo, d, h, mi, _) = sys::local_time();
             let log = log(&format!("partie_{y:04}-{mo:02}-{d:02}_{h:02}{mi:02}.log"));
             // cmd /c "victory.exe" play "<game>" <options> > log 2>&1 (as Sagouindupm.ps1).
             use std::os::windows::process::CommandExt;
-            let plan = neo_plan(p, &r, &s, &hardware(app));
-            let line: Vec<String> = std::iter::once(p.exe.display().to_string()).chain(plan.args.iter().cloned()).map(|a| quote_arg(&a)).collect();
+            let plan = settings::plan(p, &r, &s, &hardware(app));
+            need(&plan.exe)?;
+            let line: Vec<String> = std::iter::once(plan.exe.display().to_string()).chain(plan.args.iter().cloned()).map(|a| quote_arg(&a)).collect();
             let mut cmd = Command::new("cmd.exe");
             cmd.raw_arg(format!("/c \"{} > \"{}\" 2>&1\"", line.join(" "), log.display())).current_dir(p.root.join("series-s"));
             plan.env.apply(&mut cmd);
@@ -887,8 +1000,8 @@ fn print_env(args: &[String]) -> Result<(), String> {
     let s = Settings::load(&paths);
     let r = Reglages::load(&paths)?;
     let hw = hardware_of(Some(&sys::facts()));
-    let plan = neo_plan(&paths, &r, &s, &hw);
-    let mut text = format!("{} {}\n", quote_arg(&paths.exe.display().to_string()), plan.args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" "));
+    let plan = settings::plan(&paths, &r, &s, &hw);
+    let mut text = format!("{} {}\n", quote_arg(&plan.exe.display().to_string()), plan.args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" "));
     for (k, v) in &plan.env.set {
         text.push_str(&format!("{k}={v}\n"));
     }
@@ -938,6 +1051,8 @@ pub fn run() {
             set_mode,
             set_choice,
             set_option,
+            set_engine,
+            engine_updates,
             set_lang,
             run_job,
             stop_job,

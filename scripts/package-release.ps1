@@ -22,7 +22,11 @@ param(
     [switch]$SkipBuild,
     [string]$EngineTarget = '',
     [string]$LauncherTarget = '',
-    [string]$Screenshots = ''
+    [string]$Screenshots = '',
+    # The other engines (engines\<id>\victory.exe, built from their sources with our window) and the launcher's
+    # background pictures (fonds\*.png).
+    [string]$Engines = '',
+    [string]$Fonds = ''
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -75,14 +79,32 @@ Copy-Item (Join-Path $Root 'series-s\reglages.json') (Join-Path $out 'series-s\r
 # Fetches NVIDIA's frame generation files from NVIDIA when the player turns frame generation on.
 Copy-Item (Join-Path $Root 'series-s\framegen.ps1') (Join-Path $out 'series-s\framegen.ps1')
 Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $out 'LICENSE')
+# The engines reglages.json lists in « moteurs » beyond the house one (engines\<id>\victory.exe).
+if (-not $Engines) { $Engines = Join-Path (Split-Path $Root) 'engines' }
+$moteurs = @((Get-Content (Join-Path $Root 'series-s\reglages.json') -Raw -Encoding UTF8 | ConvertFrom-Json).moteurs)
+$engineFiles = @()
+foreach ($m in $moteurs | Where-Object { $_.dossier -like 'engines/*' }) {
+    $src = Join-Path $Engines (Join-Path ($m.dossier -replace '^engines/', '') 'victory.exe')
+    if (-not (Test-Path $src)) { throw "Engine $($m.id) not built: $src" }
+    $rel = ($m.dossier -replace '/', '\') + '\victory.exe'
+    New-Item -ItemType Directory -Force (Split-Path (Join-Path $out $rel)) | Out-Null
+    Copy-Item $src (Join-Path $out $rel)
+    $engineFiles += $rel
+}
+# Background pictures: the launcher copies them into its captures folder on first start.
+$fondFiles = @()
+if ($Fonds -and (Test-Path $Fonds)) {
+    New-Item -ItemType Directory -Force (Join-Path $out 'fonds') | Out-Null
+    foreach ($f in Get-ChildItem $Fonds -Filter *.png) { Copy-Item $f.FullName (Join-Path $out "fonds\$($f.Name)"); $fondFiles += "fonds\$($f.Name)" }
+}
 # README.txt for Notepad: UTF-8 with BOM, Windows line endings.
 $readme = (Get-Content (Join-Path $Root 'scripts\release\README.txt') -Raw -Encoding UTF8).Replace('{VERSION}', $Version) -replace "`r?`n", "`r`n"
 [IO.File]::WriteAllText((Join-Path $out 'README.txt'), $readme, (New-Object Text.UTF8Encoding $true))
 
 # ------------------------------------------------------------------ check: nothing but the list
-$expected = @('VIctory S.exe', 'engine\victory.exe', 'series-s\reglages.json', 'series-s\framegen.ps1', 'README.txt', 'LICENSE')
-# No DLL nor ini at all.
-$allowedBinaries = @()
+$expected = @('VIctory S.exe', 'engine\victory.exe', 'series-s\reglages.json', 'series-s\framegen.ps1', 'README.txt', 'LICENSE') + $engineFiles + $fondFiles
+# No DLL nor ini at all; the background pictures only.
+$allowedBinaries = @($fondFiles)
 function Test-Package($entries) {
     # $entries: relative paths (separator \) and sizes.
     $problems = @()
@@ -90,7 +112,7 @@ function Test-Package($entries) {
         $rel = $e.Path
         if ($expected -notcontains $rel) { $problems += "unexpected file: $rel" }
         if ($rel -match '\.(rpf|dll|pdb|bin|dat|dds|xvd|xvc|msixvc|awc|bik|png|jpg|jpeg|log|toml|ini)$' -and $allowedBinaries -notcontains $rel) { $problems += "file type not allowed in the package: $rel" }
-        if ($e.Size -gt 50MB -and $rel -ne 'engine\victory.exe') { $problems += "over 50 MB: $rel ($([Math]::Round($e.Size / 1MB)) MB)" }
+        if ($e.Size -gt 50MB -and $rel -notlike '*victory.exe') { $problems += "over 50 MB: $rel ($([Math]::Round($e.Size / 1MB)) MB)" }
         if ($rel -match '(^|\\)(sl\.|nvngx|nvapi|_nvngx|amd_fidelityfx)') { $problems += "NVIDIA or AMD DLL: $rel" }
     }
     foreach ($x in $expected) { if (-not ($entries | Where-Object { $_.Path -eq $x })) { $problems += "missing: $x" } }

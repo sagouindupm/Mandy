@@ -32,7 +32,26 @@ export type Settings = {
   resX: "1440" | "1080to1440" | "4k"
   fpsCap: string
   lumiere: string
+  /** The engine chosen (« moteur », the first when empty) and every pipeline prepared (« pipelines_tous »). */
+  moteur: string
+  pipelinesTous: boolean
 }
+
+/** An engine the launcher can start (« moteurs » in series-s/reglages.json). */
+export type Moteur = {
+  id: string
+  nom: string
+  resume: string
+  resume_en: string
+  /** "maison": victory play with the Settings page's options; "commande": the engine's own line. */
+  style: string
+  dossier: string
+  cache: string
+  commande: { args: string[]; env: Record<string, string> }
+  source: { depot: string; branche: string; commit: string; date: string }
+}
+
+export type EngineUpdate = { id: string; latest: string; date: string; upToDate: boolean; error: string | null }
 
 /** Frame generation on this PC (« framegen » in series-s/reglages.json). */
 export type Framegen = {
@@ -130,6 +149,8 @@ export type Snapshot = {
   warmDone: boolean
   cacheDir: string
   cacheInherited: boolean
+  moteurs: Moteur[]
+  moteur: Moteur | null
 }
 
 export type Facts = {
@@ -154,7 +175,7 @@ export type Facts = {
 }
 
 /** The on/off options of Settings, in lanceur.json. */
-export type OptionName = "framegen" | "clavier_lettres" | "capture_souris"
+export type OptionName = "framegen" | "clavier_lettres" | "capture_souris" | "pipelines_tous"
 
 /** victory play's options in lanceur.json, each one of a few values (launcher/src-tauri/src/settings.rs, CHOICES). */
 export type ChoiceName = "console" | "res_x" | "dlss_mode" | "fg_type" | "fg_x" | "fps_cap" | "lumiere"
@@ -185,6 +206,8 @@ export const api = {
   setOption: (name: OptionName, on: boolean) => invoke<void>("set_option", { name, on }),
   setChoice: (name: ChoiceName, value: string) => invoke<void>("set_choice", { name, value }),
   setLang: (lang: "en" | "fr") => invoke<void>("set_lang", { lang }),
+  setEngine: (id: string) => invoke<void>("set_engine", { id }),
+  engineUpdates: () => invoke<EngineUpdate[]>("engine_updates"),
   runJob: (kind: JobKind) => invoke<number>("run_job", { kind }),
   stopJob: () => invoke<void>("stop_job"),
   power: (action: "high" | "revert") => invoke<Msg>("power", { action }),

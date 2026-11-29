@@ -318,9 +318,69 @@ pub struct Neo {
     pub tailles_s: Vec<SeriesSSize>,
 }
 
+/// « moteurs » in reglages.json: the engines the launcher can start. Each is a known build of a known repository,
+/// compiled from its sources with our window (title, colours, nothing drawn over the picture); its folder beside
+/// the launcher holds its victory.exe. The first is the default.
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Moteur {
+    pub id: String,
+    pub nom: String,
+    /// One line on what it is good at, in French and in English.
+    #[serde(default)]
+    pub resume: String,
+    #[serde(default)]
+    pub resume_en: String,
+    /// "maison": victory play with the options of the Settings page; "commande": the engine's own start line.
+    pub style: String,
+    /// Its folder beside the launcher (victory.exe inside).
+    pub dossier: String,
+    /// Its caches under %LOCALAPPDATA%ictory, apart from the other engines'.
+    pub cache: String,
+    #[serde(default)]
+    pub commande: Commande,
+    /// Its preparation steps (« quoi »: shaders, pipelines, every-pipeline); none: it prepares itself in the game.
+    #[serde(default)]
+    pub preparer: Vec<Preparation>,
+    #[serde(default)]
+    pub source: Source,
+}
+
+/// A start line: victory.exe's arguments ({game}: the game's exe) and its environment.
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct Commande {
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: Map<String, Value>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct Preparation {
+    pub quoi: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: Map<String, Value>,
+}
+
+/// Where an engine's sources are, and the commit it was built from (the update check compares it).
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct Source {
+    #[serde(default)]
+    pub depot: String,
+    #[serde(default)]
+    pub branche: String,
+    #[serde(default)]
+    pub commit: String,
+    #[serde(default)]
+    pub date: String,
+}
+
 #[derive(Deserialize, Clone)]
 pub struct Reglages {
     pub profil: String,
+    #[serde(default)]
+    pub moteurs: Vec<Moteur>,
     pub jeu: GameRule,
     pub groupes: Vec<Group>,
     pub neo: Neo,
@@ -347,11 +407,17 @@ impl Reglages {
         n.saturating_sub(self.shaders.threads_laisses_libres).max(self.shaders.threads_min)
     }
 
-    /// victory.exe's cache folder for this build (VICTORY_CACHE_DIR when inherited).
-    pub fn cache_dir(&self) -> PathBuf {
+    /// The engine chosen (« moteur » in lanceur.json), else the first.
+    pub fn moteur(&self, s: &Settings) -> Option<&Moteur> {
+        let id = s.str("moteur");
+        self.moteurs.iter().find(|m| m.id == id).or(self.moteurs.first())
+    }
+
+    /// victory.exe's cache folder for the chosen engine (VICTORY_CACHE_DIR when inherited).
+    pub fn cache_dir(&self, s: &Settings) -> PathBuf {
         match std::env::var_os("VICTORY_CACHE_DIR").filter(|v| !v.is_empty()) {
             Some(v) => PathBuf::from(v),
-            None => crate::paths::victory_home().join(&self.neo.cache),
+            None => crate::paths::victory_home().join(self.moteur(s).map(|m| m.cache.as_str()).unwrap_or(&self.neo.cache)),
         }
     }
 }
@@ -473,6 +539,10 @@ pub fn choice(s: &Settings, name: &str) -> String {
 /// How victory.exe is started: `victory play` and its options, and the environment.
 #[derive(Default, Clone)]
 pub struct NeoPlan {
+    /// The chosen engine's victory.exe.
+    pub exe: PathBuf,
+    /// "maison" (victory play and the Settings page's options) or "commande" (the engine's own line).
+    pub style: String,
     pub args: Vec<String>,
     pub env: EnvPlan,
     /// DLSS runs (NVIDIA's files there, a mode asked), and frame generation with it.
@@ -556,7 +626,7 @@ pub fn neo_plan(paths: &Paths, r: &Reglages, s: &Settings, hw: &Hardware) -> Neo
     let mut plan = neo_plan_for(r, s, hw, &s.str("game_exe"), streamline.as_deref());
     let mut env = EnvPlan::default();
     env.set.push(("VICTORY_CONFIG".into(), paths.toml.display().to_string()));
-    env.set.push(("VICTORY_CACHE_DIR".into(), r.cache_dir().display().to_string()));
+    env.set.push(("VICTORY_CACHE_DIR".into(), r.cache_dir(s).display().to_string()));
     match &streamline {
         Some(dir) => env.set.push(("VICTORY_STREAMLINE_DIR".into(), dir.display().to_string())),
         None => env.remove.push("VICTORY_STREAMLINE_DIR".into()),
@@ -568,6 +638,57 @@ pub fn neo_plan(paths: &Paths, r: &Reglages, s: &Settings, hw: &Hardware) -> Neo
         }
     }
     plan.env = env;
+    plan.exe = paths.exe.clone();
+    plan.style = "maison".into();
+    plan
+}
+
+/// The chosen engine's victory.exe: its folder beside the launcher; for « maison », the repository's own build
+/// when that folder has none (a checkout).
+pub fn engine_exe(paths: &Paths, m: Option<&Moteur>) -> PathBuf {
+    match m {
+        Some(m) => {
+            let exe = paths.root.join(&m.dossier).join("victory.exe");
+            if !exe.is_file() && m.style == "maison" { paths.exe.clone() } else { exe }
+        }
+        None => paths.exe.clone(),
+    }
+}
+
+/// How the chosen engine starts: « maison » as neo_plan, « commande » with its own line, the game folder
+/// (VICTORY_CONFIG) and its caches (VICTORY_CACHE_DIR).
+pub fn plan(paths: &Paths, r: &Reglages, s: &Settings, hw: &Hardware) -> NeoPlan {
+    let m = r.moteur(s);
+    let mut plan = match m {
+        Some(m) if m.style != "maison" => line_plan(paths, r, s, m, &m.commande.args, &m.commande.env),
+        _ => neo_plan(paths, r, s, hw),
+    };
+    plan.exe = engine_exe(paths, m);
+    plan
+}
+
+/// A « commande » engine's line (its start, or one of its preparation steps).
+pub fn line_plan(paths: &Paths, r: &Reglages, s: &Settings, m: &Moteur, args: &[String], env: &Map<String, Value>) -> NeoPlan {
+    let game = s.str("game_exe");
+    let mut plan = NeoPlan { exe: engine_exe(paths, Some(m)), style: m.style.clone(), ..Default::default() };
+    let game_dir = Path::new(&game).parent().map(|d| d.display().to_string()).unwrap_or_default();
+    plan.args = args.iter().map(|a| a.replace("{game_dir}", &game_dir).replace("{game}", &game)).collect();
+    let mut e = EnvPlan::default();
+    e.set.push(("VICTORY_CONFIG".into(), paths.toml.display().to_string()));
+    e.set.push(("VICTORY_CACHE_DIR".into(), r.cache_dir(s).display().to_string()));
+    plan.shown.push(("moteur".into(), m.nom.clone()));
+    for (k, v) in env {
+        let v = value_str(v);
+        plan.shown.push((k.clone(), if v.is_empty() { "-".into() } else { v.clone() }));
+        if v.is_empty() { e.remove.push(k.clone()) } else { e.set.push((k.clone(), v)) }
+    }
+    if let Some(dir) = dxil_dir() {
+        let path = std::env::var("PATH").unwrap_or_default();
+        if !path.starts_with(&format!("{};", dir.display())) {
+            e.path_prepend = Some(dir);
+        }
+    }
+    plan.env = e;
     plan
 }
 
