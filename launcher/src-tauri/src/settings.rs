@@ -366,6 +366,9 @@ pub struct Preparation {
 /// Where an engine's sources are, and the commit it was built from (the update check compares it).
 #[derive(Deserialize, Serialize, Clone, Default)]
 pub struct Source {
+    /// The repository by its GitHub number (api.github.com/repositories/<n>): no fork name in the package.
+    #[serde(default)]
+    pub depot_id: u64,
     #[serde(default)]
     pub depot: String,
     #[serde(default)]

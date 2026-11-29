@@ -519,18 +519,19 @@ async fn engine_updates(handle: AppHandle) -> Res<Vec<EngineUpdate>> {
         let app = handle.state::<App>();
         let r = Reglages::load(&app.paths)?;
         let mut out = Vec::new();
-        for m in r.moteurs.iter().filter(|m| !m.source.depot.is_empty()) {
+        for m in r.moteurs.iter().filter(|m| m.source.depot_id != 0 || !m.source.depot.is_empty()) {
             let src = &m.source;
             let branch = if src.branche.is_empty() { "HEAD" } else { src.branche.as_str() };
             let mut u = EngineUpdate { id: m.id.clone(), latest: String::new(), date: String::new(), up_to_date: false, error: None };
-            if !safe_name(&src.depot) || !safe_name(branch) {
+            let repo = if src.depot_id != 0 { format!("repositories/{}", src.depot_id) } else { format!("repos/{}", src.depot) };
+            if (src.depot_id == 0 && !safe_name(&src.depot)) || !safe_name(branch) {
                 u.error = Some("bad repository name".into());
                 out.push(u);
                 continue;
             }
             let script = format!(
-                "$ProgressPreference='SilentlyContinue'; $c = Invoke-RestMethod -TimeoutSec 15 -Headers @{{'User-Agent'='VIctory-S-launcher'; 'Accept'='application/vnd.github+json'}} -Uri 'https://api.github.com/repos/{}/commits/{}'; [string]$c.sha + ' ' + [string]$c.commit.committer.date",
-                src.depot, branch
+                "$ProgressPreference='SilentlyContinue'; $c = Invoke-RestMethod -TimeoutSec 15 -Headers @{{'User-Agent'='VIctory-S-launcher'; 'Accept'='application/vnd.github+json'}} -Uri 'https://api.github.com/{}/commits/{}'; [string]$c.sha + ' ' + [string]$c.commit.committer.date",
+                repo, branch
             );
             match sys::hidden("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output() {
                 Ok(o) if o.status.success() => {

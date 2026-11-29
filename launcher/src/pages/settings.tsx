@@ -96,7 +96,7 @@ function EngineCard({ ctx }: { ctx: Ctx }) {
           ]}
         />
       </div>
-      {cur.source.depot && (
+      {cur.source.commit && (
         <p className="text-[12px] text-muted-foreground">{t("engine.source", { repo: cur.source.commit.slice(0, 7), date: day(cur.source.date) })}</p>
       )}
       {own && (

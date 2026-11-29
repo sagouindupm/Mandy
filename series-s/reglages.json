@@ -18,20 +18,21 @@
       "dossier": "engine",
       "cache": "cache-s2",
       "source": {
-        "depot": "KyleS98/VIctory-Neo",
+        "depot": "",
         "branche": "main",
         "commit": "ab89c8d76921b829083cc26b22ed18638b8d4401",
-        "date": "2026-11-29T03:57:52-05:00"
+        "date": "2026-11-29T03:57:52-05:00",
+        "depot_id": 1471005896
       }
     },
     {
-      "id": "coolfox",
+      "id": "performance",
       "nom": "Performance",
       "resume": "Fait pour aller vite sur les petites configs : passes de lancer de rayons coupées.",
       "resume_en": "Built for speed on small PCs: ray-tracing passes left out.",
       "style": "commande",
-      "dossier": "engines/coolfox",
-      "cache": "cache-s2-coolfox",
+      "dossier": "engines/performance",
+      "cache": "cache-s2-performance",
       "commande": {
         "args": [
           "run",
@@ -92,20 +93,21 @@
         }
       ],
       "source": {
-        "depot": "DoubleGhosty/cool_fox",
+        "depot": "",
         "branche": "main",
         "commit": "bb42a6b73a6dbb99119b35adea59703497e8e93b",
-        "date": "2026-11-29T06:36:53+01:00"
+        "date": "2026-11-29T06:36:53+01:00",
+        "depot_id": 1472898329
       }
     },
     {
-      "id": "rtx3060",
+      "id": "equilibre",
       "nom": "Équilibré",
       "resume": "Réglé sur une RTX 3060 : vitesse en monde ouvert, cache de shaders NVIDIA.",
       "resume_en": "Tuned on an RTX 3060: open-world speed, NVIDIA shader cache.",
       "style": "commande",
-      "dossier": "engines/rtx3060",
-      "cache": "cache-s2-rtx3060",
+      "dossier": "engines/equilibre",
+      "cache": "cache-s2-equilibre",
       "commande": {
         "args": [
           "run",
@@ -177,20 +179,21 @@
         }
       ],
       "source": {
-        "depot": "Maykzera/victory-rtx3060",
+        "depot": "",
         "branche": "local/s2-rtx3060",
         "commit": "44fed2c78cc851d9bcf218ba48d705b5defc4d97",
-        "date": "2026-11-27T15:23:03-04:00"
+        "date": "2026-11-27T15:23:03-04:00",
+        "depot_id": 1473513681
       }
     },
     {
-      "id": "lite",
+      "id": "leger",
       "nom": "Léger 4 Go",
       "resume": "Pour les cartes de 4 Go : textures réduites à 512 px, scène en 960x540 agrandie, sans DLSS.",
       "resume_en": "For 4 GB cards: textures capped at 512 px, scene at 960x540 upscaled, no DLSS.",
       "style": "commande",
-      "dossier": "engines/lite",
-      "cache": "cache-s2-lite",
+      "dossier": "engines/leger",
+      "cache": "cache-s2-leger",
       "commande": {
         "args": [
           "run",
@@ -303,10 +306,11 @@
         }
       ],
       "source": {
-        "depot": "vix0e0e/VIctory-LITE",
+        "depot": "",
         "branche": "main",
         "commit": "f702b8022a9f525787af5f804e97ec0b4cb2e5dd",
-        "date": "2026-11-29T03:08:04-03:00"
+        "date": "2026-11-29T03:08:04-03:00",
+        "depot_id": 1474982055
       }
     }
   ],

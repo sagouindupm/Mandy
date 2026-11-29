@@ -48,7 +48,7 @@ export type Moteur = {
   dossier: string
   cache: string
   commande: { args: string[]; env: Record<string, string> }
-  source: { depot: string; branche: string; commit: string; date: string }
+  source: { depot_id: number; depot: string; branche: string; commit: string; date: string }
 }
 
 export type EngineUpdate = { id: string; latest: string; date: string; upToDate: boolean; error: string | null }
