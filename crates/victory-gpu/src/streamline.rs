@@ -882,6 +882,8 @@ static LAST_UPSCALE: std::sync::Mutex<Option<(u32, [u32; 2], [u32; 2], u32, std:
 
 /// What DLSS upscaled in the last two seconds: the mode's name, the scene's
 /// size, the output's and the preset's letter (`None` for the default).
+// (Read by the F3 panel, which VIctory S leaves out.)
+#[allow(dead_code)]
 pub(crate) fn upscaled_lately() -> Option<(&'static str, [u32; 2], [u32; 2], Option<char>)> {
     let last = *LAST_UPSCALE.lock().unwrap_or_else(|e| e.into_inner());
     let (mode, render, output, preset, at) = last?;
