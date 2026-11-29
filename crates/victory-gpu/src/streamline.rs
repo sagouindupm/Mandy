@@ -1196,6 +1196,7 @@ static LAST_UPSCALE: std::sync::Mutex<Option<(u32, [u32; 2], [u32; 2], u32, std:
 
 /// What DLSS upscaled in the last two seconds: the mode's name, the scene's
 /// size, the output's and the preset's letter (`None` for the default).
+#[allow(dead_code)] // (the F3 panel showed it)
 pub(crate) fn upscaled_lately() -> Option<(&'static str, [u32; 2], [u32; 2], Option<char>)> {
     let last = *LAST_UPSCALE.lock().unwrap_or_else(|e| e.into_inner());
     let (mode, render, output, preset, at) = last?;
@@ -2749,6 +2750,7 @@ fn framegen_wanted() -> u32 {
 
 /// Whether frame generation can be switched and changed while the title runs: it was planned
 /// at the start, so our swap chain is Streamline's proxy (the F1 menu asks).
+#[allow(dead_code)] // (the F1 menu asked)
 pub(crate) fn framegen_live() -> bool {
     FG_READY.load(Acquire) && SWAP_CHAIN_PROXIED.load(Acquire) || fsr::live_swap_chain()
 }

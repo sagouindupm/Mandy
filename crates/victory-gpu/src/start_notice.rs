@@ -12,6 +12,7 @@ pub fn add(lines: &[&str]) {
 }
 
 /// What [`add`] was given, in order.
+#[allow(dead_code)] // (shown by the F3 panel's notice, which this build has not)
 pub(crate) fn lines() -> Vec<String> {
     LINES.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

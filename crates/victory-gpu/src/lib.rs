@@ -32,6 +32,7 @@ mod cardmeter;
 pub mod screenshot;
 #[cfg(windows)]
 mod compose;
+pub mod caption_note;
 pub mod console;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
@@ -62,9 +63,19 @@ mod heap_marks;
 pub mod heap_hooks;
 #[cfg(windows)]
 mod host;
+/// Sagouindupm | VIctory: there is no in-game settings menu (the launcher gives
+/// every setting on the command line), so a controller never opens one: never
+/// open, nothing pending.
 #[cfg(windows)]
-pub use host::{settings_pad_capture, settings_pad_key};
-/// Controller access to the in-process settings menu.
+pub fn settings_pad_capture() -> (bool, bool) {
+    (false, false)
+}
+
+/// See [`settings_pad_capture`]: a controller's menu keys go nowhere.
+#[cfg(windows)]
+pub fn settings_pad_key(_key: Option<u16>) {}
+
+/// Controller access to the in-process settings menu (none in this build).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPadMode {
     Off,
@@ -74,12 +85,8 @@ pub enum SettingsPadMode {
 
 #[cfg(windows)]
 pub fn settings_pad_mode() -> SettingsPadMode {
-    static MODE: std::sync::OnceLock<SettingsPadMode> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| match std::env::var("VICTORY_MENU_PAD").as_deref() {
-        Ok("menu") => SettingsPadMode::MenuOnly,
-        Ok("1") => SettingsPadMode::StickShortcut,
-        _ => SettingsPadMode::Off,
-    })
+    // (`VICTORY_MENU_PAD` is not read: no menu to reach.)
+    SettingsPadMode::Off
 }
 /// The F1 settings menu is shown (`host/menu.rs`): the title gets no keyboard meanwhile
 /// (read by the input module).

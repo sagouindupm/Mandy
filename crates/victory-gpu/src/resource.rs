@@ -2831,11 +2831,13 @@ pub(crate) fn card_accounting(room: bool, due: [u64; 5], never: Vec<(u64, u64)>,
 #[cfg(windows)]
 static FLUSH_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 #[cfg(windows)]
+#[allow(dead_code)]
 pub(crate) const FLUSH_SOFT: u8 = 1;
 #[cfg(windows)]
 pub(crate) const FLUSH_HARD: u8 = 2;
 
 #[cfg(windows)]
+#[allow(dead_code)] // (F8 on the F3 panel, which this build has not)
 pub(crate) fn ask_flush(kind: u8) {
     FLUSH_ASKED.fetch_max(kind, std::sync::atomic::Ordering::Relaxed);
 }

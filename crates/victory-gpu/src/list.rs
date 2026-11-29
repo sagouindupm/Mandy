@@ -2748,6 +2748,7 @@ fn count_draw() {
 static DRAWS_EVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Draws recorded since the start, any kind ([`take_counts`] empties its own count).
+#[allow(dead_code)] // (read by the F1 menu, which this build has not)
 pub(crate) fn draws_ever() -> u64 {
     DRAWS_EVER.load(std::sync::atomic::Ordering::Relaxed)
 }
