@@ -23,6 +23,13 @@
         "commit": "36f19a2c90896279296fb45328b1e1a8f8d7df91",
         "date": "2026-11-30T03:44:38-05:00",
         "depot_id": 1471005896
+      },
+      "commande": {
+        "args": [],
+        "env": {
+          "VICTORY_LAZY_COMPARE_MB": "64",
+          "VICTORY_LAZY_NARROW": "1"
+        }
       }
     },
     {
@@ -241,6 +248,10 @@
           "VICTORY_PIPELINE_WORKERS=4"
         ],
         "env": {
+          "VICTORY_SUBMIT_SPLIT": "1",
+          "VICTORY_LAZY_COMPARE_MB": "64",
+          "VICTORY_LAZY_NARROW": "1",
+          "VICTORY_TABLE_SAME": "1",
           "VICTORY_MNK": "1"
         }
       },
