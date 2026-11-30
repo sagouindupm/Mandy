@@ -384,6 +384,12 @@ pub fn run(
                     // SAFETY: the image stays mapped and nothing of it has run yet.
                     let done = unsafe { apply(image.base(), size, rate, &SITES) };
                     let patched = done.iter().filter(|d| **d == Patched::Done).count();
+                    // The pace that follows the frames (`VICTORY_PACE`) tells the title the rate it
+                    // holds: the title's frame time is at this address in the build whose reads
+                    // were all found.
+                    if patched == SITES.len() && victory_loader::frame_rate::FRAME_US + 4 <= size {
+                        victory_hle::title_frame_time_at(image.base() + victory_loader::frame_rate::FRAME_US);
+                    }
                     println!(
                         "frame rate: our clock {ms} ms ({from}); the title's rate {rate} ({patched} of {} reads of its setting patched; it asks for {} us at 60 Hz)",
                         SITES.len(),
@@ -405,6 +411,8 @@ pub fn run(
     unsafe { victory_hle::mousehook::install(image.base()) };
     #[cfg(feature = "diagnostics")]
     diagnostics(&image, &cfg);
+    #[cfg(windows)]
+    stall_watch();
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),
@@ -455,6 +463,45 @@ fn show_keys_in_prompts(
     match unsafe { victory_game::prompts::hook::install(image, build.key_prompts, caps) } {
         Ok(()) => println!("prompts        keyboard keys: hook placed ({sets} set(s) of keys)"),
         Err(refused) => println!("prompts        gamepad pictures: {refused}"),
+    }
+}
+
+/// Where every thread is when the game stands still (`VICTORY_STALL_STACKS=0`: not looked
+/// for; a number is the seconds, 10 unless given).
+///
+/// The title ends itself when its main loop has not come round for a while: an access
+/// violation at +0x23cf683 (write 0x0), called from +0x2215c35, which is how most reports of
+/// "it crashed" end (KyleS98/VIctory-Neo issues 6, 15 and 20) and says nothing of what stood
+/// still. So once frames have begun, a thread looks every two seconds whether another did;
+/// after that many seconds without one it prints every thread's stack as `module+rva` to the
+/// log, beside the crash lines, at most three times a run and not again before frames went
+/// on. Each thread is suspended only while its stack is read.
+#[cfg(windows)]
+fn stall_watch() {
+    let seconds = match std::env::var("VICTORY_STALL_STACKS").ok().as_deref().map(str::trim) {
+        Some("0") => return,
+        Some(v) => v.parse::<u64>().ok().filter(|s| *s >= 2).unwrap_or(10),
+        None => 10,
+    };
+    let watch = std::thread::Builder::new().name("victory-stall-watch".into()).spawn(move || {
+        let (mut last, mut since, mut armed, mut said) = (0u64, std::time::Instant::now(), false, 0u32);
+        while said < 3 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let now = victory_hle::frames_begun();
+            if now != last {
+                (last, since, armed) = (now, std::time::Instant::now(), true);
+            } else if armed && now >= 300 && since.elapsed().as_secs() >= seconds {
+                eprintln!(
+                    "VIctory: no frame has begun for {} s (the last was frame {now}): where every thread is",
+                    since.elapsed().as_secs()
+                );
+                victory_loader::dump_stacks();
+                (armed, said) = (false, said + 1);
+            }
+        }
+    });
+    if let Err(e) = watch {
+        eprintln!("VIctory: the stall watch did not start: {e}");
     }
 }
 

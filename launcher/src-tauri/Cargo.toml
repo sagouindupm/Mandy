@@ -1,6 +1,6 @@
 [package]
 name = "sagouindupm-launcher"
-version = "0.5.1"
+version = "0.5.2"
 description = "Sagouindupm | VIctory : lanceur graphique (profil Series S)"
 authors = ["sagouindupm"]
 license = "GPL-3.0-or-later"

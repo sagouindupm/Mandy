@@ -233,6 +233,40 @@ pub(crate) struct Play {
     /// Frames a second at most (30: the title's own rate; 1000: no cap).
     #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=1000))]
     fps: u32,
+    /// Keyboard and mouse: the mouse aims the camera directly, with no stick in
+    /// between (native mouse aiming, `VICTORY_NATIVE_MOUSE=1`; title build
+    /// 1.0.2.1). `[` and `]` change its sensitivity, F5 lets the mouse go.
+    #[arg(long)]
+    native_mouse: bool,
+    /// Keyboard and mouse: a key layout in place of a controller
+    /// (`VICTORY_PAD_KEYS`). `pc`: W A S D, Left Shift, Space, F, R, Tab, Q/E;
+    /// single keys may follow it (`pc,G=Y`). The game's prompts then show
+    /// these keys.
+    #[arg(long, value_name = "LAYOUT")]
+    keys: Option<String>,
+    /// Even frames: the frame rate follows what the scene holds (`VICTORY_PACE=1`). A
+    /// whole rate the frames can keep is held (one lower when they come late, one higher
+    /// when they have kept it for a while), so frames wait for their turn instead of
+    /// coming as they are made. A little slower than uncapped, and steadier; `--fps`
+    /// still caps it. Title build 1.0.2.1.
+    #[arg(long)]
+    smooth: bool,
+    /// Experimental, for a PC short of memory (`VICTORY_LOW_MEMORY=1`): the part of the
+    /// game's memory it does not touch is handed back to Windows when the PC runs short
+    /// and whenever the game holds more than two fifths of the PC's memory (20 GB at most):
+    /// 6 to 16 GB in memory where it was 40. On by itself where less than 48 GB is
+    /// installed; a PC with more has room for the game and is left alone unless this is
+    /// given. It waits while the display driver makes pipelines.
+    #[arg(long, conflicts_with = "keep_memory")]
+    low_memory: bool,
+    /// Never hand the game's memory back, on a PC with little memory either
+    /// (`VICTORY_LOW_MEMORY=0`).
+    #[arg(long)]
+    keep_memory: bool,
+    /// The graphics card's own memory in MB, for the settings a card with little of it
+    /// starts with (under 9,000: an 8 GB card). Found out unless given; 0: not looked for.
+    #[arg(long, value_name = "MB")]
+    card_mb: Option<u64>,
     /// Add or override a switch, as often as needed: `--set VICTORY_X=1`.
     #[arg(long = "set", value_name = "NAME=VALUE")]
     more: Vec<String>,
@@ -359,6 +393,46 @@ fn parse_menu(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// A graphics card with less memory of its own than this many MB starts with the settings of
+/// [`small_card`]: 8 GB cards report 7,900 to 8,200.
+const SMALL_CARD_MB: u64 = 9_000;
+
+/// The card's own memory in MB: `--card-mb`, else asked of the card the layer will use
+/// (`None`: not looked for, or no card found).
+fn card_mb(o: &Play) -> Option<u64> {
+    match o.card_mb {
+        Some(0) => None,
+        Some(mb) => Some(mb),
+        #[cfg(windows)]
+        None => victory_shader::emit::host::hardware_adapter().map(|(_, _, own)| own >> 20),
+        #[cfg(not(windows))]
+        None => None,
+    }
+}
+
+/// What a card with little memory of its own starts with (the saved menu and `--set` still
+/// win). With the defaults such a card went over its budget at the first scene change and
+/// stayed there at 2 to 3 frames a second, textures waiting as blurred or black squares
+/// (KyleS98/VIctory-Neo issues 10 and 23: an RX 6600 and an RTX 5060, 8 GB). What changed that
+/// on the RX 6600, measured by its owner: textures as allocations of their own (blocks of
+/// 64 MiB kept 1.5 to 1.7 GB free inside them that nothing else could use), idle textures let
+/// go although a slot still shows them, the lists' allocators renewed, and less of the card
+/// kept back for render targets, which was sized for a 1440p picture (3,072 MB; 590 to 705 MB
+/// were used at 720p). Without frame generation the textures also get more of the budget (94 %
+/// against 90); with it the fifth it needs stays free.
+fn small_card(series_s: bool, framegen: bool) -> Vec<(&'static str, &'static str)> {
+    let mut s = vec![
+        ("VICTORY_TEXTURE_POOL", "0"),
+        ("VICTORY_SLOT_EVICT", "1"),
+        ("VICTORY_ALLOCATOR_TRIM", "1"),
+        ("VICTORY_CARD_ROOM_FOR_TARGETS_MB", if series_s { "256" } else { "768" }),
+    ];
+    if !framegen {
+        s.push(("VICTORY_TEXTURE_ROOM_PERCENT", "94"));
+    }
+    s
+}
+
 /// The settings of a start and whether it is the Series S profile: the
 /// options, what the menu saved over them (`menu`), `--set` over both.
 /// `streamline`: the folder with NVIDIA's files, if there is one.
@@ -453,12 +527,34 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     if (1..60).contains(&fps) {
         set("VICTORY_FRAME_INTERVAL_MS", &format!("{:.3}", 1000.0 / f64::from(fps)));
     }
+    if card_mb(o).is_some_and(|mb| mb < SMALL_CARD_MB) {
+        for (k, v) in small_card(series_s, framegen_x.is_some()) {
+            s.insert(k.to_owned(), v.to_owned());
+        }
+    }
     for (k, v) in menu.iter().filter(|(k, _)| !k.starts_with("VICTORY_MENU_")) {
         if v.is_empty() {
             s.remove(k);
         } else {
             s.insert(k.clone(), v.clone());
         }
+    }
+    // Keyboard and mouse, as options of their own (launchers read `play --help`); a `--set`
+    // of the same switch still wins.
+    if o.native_mouse {
+        s.insert("VICTORY_NATIVE_MOUSE".to_owned(), "1".to_owned());
+    }
+    if let Some(keys) = o.keys.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        s.insert("VICTORY_PAD_KEYS".to_owned(), keys.to_owned());
+    }
+    if o.smooth {
+        s.insert("VICTORY_PACE".to_owned(), "1".to_owned());
+    }
+    // (Neither: by the memory installed, which the layer reads.)
+    if o.low_memory {
+        s.insert("VICTORY_LOW_MEMORY".to_owned(), "1".to_owned());
+    } else if o.keep_memory {
+        s.insert("VICTORY_LOW_MEMORY".to_owned(), "0".to_owned());
     }
     // `--set K=` (empty): K unset, as the menu's file had it.
     for (k, v) in o.more.iter().filter_map(|m| m.split_once('=')) {
@@ -1059,6 +1155,24 @@ fn restart_args(o: &Play, exe: &Path) -> String {
         args.push("--framegen-ready".to_owned());
     }
     args.extend(["--fg-type".to_owned(), quoted(&o.fg_type), "--fps".to_owned(), o.fps.to_string()]);
+    if o.native_mouse {
+        args.push("--native-mouse".to_owned());
+    }
+    if let Some(keys) = &o.keys {
+        args.extend(["--keys".to_owned(), quoted(keys)]);
+    }
+    if o.smooth {
+        args.push("--smooth".to_owned());
+    }
+    if o.low_memory {
+        args.push("--low-memory".to_owned());
+    }
+    if o.keep_memory {
+        args.push("--keep-memory".to_owned());
+    }
+    if let Some(mb) = o.card_mb {
+        args.extend(["--card-mb".to_owned(), mb.to_string()]);
+    }
     for more in &o.more {
         args.extend(["--set".to_owned(), quoted(more)]);
     }
@@ -1091,11 +1205,71 @@ mod tests {
             no_framegen_ready: false,
             fg_type: "auto".to_owned(),
             fps: 1000,
+            native_mouse: false,
+            keys: None,
+            smooth: false,
+            low_memory: false,
+            keep_memory: false,
+            card_mb: Some(0),
             more: Vec::new(),
             preload: false,
             prepare: None,
             jobs: None,
         }
+    }
+
+    #[test]
+    fn a_card_with_little_memory_starts_with_its_own_settings_and_set_still_wins() {
+        let get = |s: &BTreeMap<String, String>, k: &str| s.get(k).cloned();
+        let mut o = options();
+        o.series_s = true;
+        o.dlss = "off".to_owned();
+        // Not looked for (or a card with memory enough): the defaults.
+        let (plain, _) = settings(&o, &[], None);
+        assert_eq!(get(&plain, "VICTORY_TEXTURE_POOL").as_deref(), Some("1"));
+        assert_eq!(get(&plain, "VICTORY_SLOT_EVICT"), None);
+        o.card_mb = Some(24_000);
+        assert_eq!(settings(&o, &[], None).0, plain);
+        // An 8 GB card.
+        o.card_mb = Some(8_100);
+        let (s, _) = settings(&o, &[], None);
+        assert_eq!(get(&s, "VICTORY_TEXTURE_POOL").as_deref(), Some("0"));
+        assert_eq!(get(&s, "VICTORY_SLOT_EVICT").as_deref(), Some("1"));
+        assert_eq!(get(&s, "VICTORY_ALLOCATOR_TRIM").as_deref(), Some("1"));
+        assert_eq!(get(&s, "VICTORY_CARD_ROOM_FOR_TARGETS_MB").as_deref(), Some("256"));
+        assert_eq!(get(&s, "VICTORY_TEXTURE_ROOM_PERCENT").as_deref(), Some("94"));
+        // Series X keeps more back for its larger targets.
+        o.series_s = false;
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_CARD_ROOM_FOR_TARGETS_MB").as_deref(), Some("768"));
+        // With frame generation the card's fifth for it stays free.
+        o.dlss = "performance".to_owned();
+        o.framegen = Some(2);
+        let (s, _) = settings(&o, &[], Some(Path::new("x")));
+        assert_eq!(get(&s, "VICTORY_TEXTURE_ROOM_PERCENT").as_deref(), Some("80"));
+        assert_eq!(get(&s, "VICTORY_TEXTURE_POOL").as_deref(), Some("0"));
+        // --set and the saved menu still win.
+        o.more = vec!["VICTORY_TEXTURE_POOL=1".to_owned()];
+        let (s, _) = settings(&o, &parse_menu("VICTORY_SLOT_EVICT=0\r\n"), Some(Path::new("x")));
+        assert_eq!(get(&s, "VICTORY_TEXTURE_POOL").as_deref(), Some("1"));
+        assert_eq!(get(&s, "VICTORY_SLOT_EVICT").as_deref(), Some("0"));
+        // And the options are kept over a restart.
+        o.smooth = true;
+        let line = restart_args(&o, Path::new("x.exe"));
+        assert!(line.contains("--smooth") && line.contains("--card-mb 8100"), "{line}");
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_PACE").as_deref(), Some("1"));
+        // Low-memory mode is the layer's to choose by the memory installed unless one of the
+        // two options says.
+        assert!(!line.contains("--keep-memory") && !line.contains("--low-memory"), "{line}");
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_LOW_MEMORY"), None);
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_TRIM_SET_MB"), None);
+        o.low_memory = true;
+        assert!(restart_args(&o, Path::new("x.exe")).contains("--low-memory"));
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_LOW_MEMORY").as_deref(), Some("1"));
+        (o.low_memory, o.keep_memory) = (false, true);
+        assert!(restart_args(&o, Path::new("x.exe")).contains("--keep-memory"));
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_LOW_MEMORY").as_deref(), Some("0"));
+        o.more.push("VICTORY_LOW_MEMORY=1".to_owned());
+        assert_eq!(get(&settings(&o, &[], None).0, "VICTORY_LOW_MEMORY").as_deref(), Some("1"));
     }
 
     #[test]
@@ -1278,6 +1452,24 @@ VICTORY_MENU_S_RES=360
         let (s, series_s) = settings(&options(), &parse_menu("VICTORY_MENU_S_RES=540\r\n"), Some(Path::new("x")));
         assert!(!series_s);
         assert_eq!((get(&s, "VICTORY_DLSS_MODE").as_deref(), get(&s, "VICTORY_FSR_PATH")), (Some("quality"), None));
+    }
+
+    #[test]
+    fn keyboard_and_mouse_options_set_their_switches_and_set_still_wins() {
+        let mut o = options();
+        let (plain, _) = settings(&o, &[], None);
+        assert_eq!(plain.get("VICTORY_NATIVE_MOUSE"), None);
+        assert_eq!(plain.get("VICTORY_PAD_KEYS"), None);
+        o.native_mouse = true;
+        o.keys = Some("pc,G=Y".to_owned());
+        let (s, _) = settings(&o, &[], None);
+        assert_eq!(s.get("VICTORY_NATIVE_MOUSE").map(String::as_str), Some("1"));
+        assert_eq!(s.get("VICTORY_PAD_KEYS").map(String::as_str), Some("pc,G=Y"));
+        let line = restart_args(&o, Path::new("x.exe"));
+        assert!(line.contains("--native-mouse") && line.contains("--keys"), "{line}");
+        o.more = vec!["VICTORY_NATIVE_MOUSE=0".to_owned()];
+        let (s, _) = settings(&o, &[], None);
+        assert_eq!(s.get("VICTORY_NATIVE_MOUSE").map(String::as_str), Some("0"));
     }
 
     #[test]
