@@ -486,6 +486,8 @@ export default function App() {
       }
       const s = await refresh()
       if (name === "fg_type") await framegenFiles(s)
+      // A picture without DLSS leaves frame generation off: said at once, not only by the small line.
+      if (name === "dlss_mode" && value === "off" && s.settings.framegen) toast.warning(t("toast.framegenNoDlss"))
     },
     getFramegenFiles,
     getAmdFiles,
