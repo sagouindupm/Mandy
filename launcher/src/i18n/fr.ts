@@ -85,6 +85,7 @@ export const fr: Dict = {
   "toast.playError": "La partie s'est terminée avec une erreur : ouvrez son journal.",
   "toast.captureSaved": "Capture enregistrée : {file}",
   "toast.dlssSaved": "Dossier du DLSS enregistré.",
+  "toast.framegenDlss": "La génération d’images a besoin du DLSS : DLSS activé (Qualité, même scène 1280x720).",
   "toast.framegenFiles": "Fichiers de NVIDIA prêts (Streamline, SHA-256 vérifiés) : DLSS et génération d'images.",
   "toast.framegenFilesFailed": "Impossible de récupérer les fichiers de NVIDIA : voir leur journal (framegen_fichiers.txt).",
   "toast.savesCopied": "Sauvegardes copiées dans {path}",

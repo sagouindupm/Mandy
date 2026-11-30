@@ -89,6 +89,7 @@ export const en = {
   "toast.playError": "The game ended with an error: open its log.",
   "toast.captureSaved": "Screenshot saved: {file}",
   "toast.dlssSaved": "DLSS folder saved.",
+  "toast.framegenDlss": "Frame generation needs DLSS: DLSS is now on (Quality, the same 1280x720 scene).",
   "toast.framegenFiles": "NVIDIA's files ready (Streamline, SHA-256 checked): DLSS and frame generation.",
   "toast.framegenFilesFailed": "Couldn't get NVIDIA's files: see their log (framegen_fichiers.txt).",
   "toast.savesCopied": "Saves copied to {path}",

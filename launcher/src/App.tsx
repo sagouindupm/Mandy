@@ -463,7 +463,18 @@ export default function App() {
       } catch (e) {
         toast.error(err(e))
       }
-      const s = await refresh()
+      let s = await refresh()
+      // Frame generation runs only with DLSS on: turned on while DLSS is off, DLSS goes to Quality
+      // (on Series S the same 1280x720 scene, scaled up to the screen by DLSS).
+      if (name === "framegen" && on && s.dlssOk && s.settings.dlssMode === "off") {
+        try {
+          await api.setChoice("dlss_mode", "quality")
+          toast.success(t("toast.framegenDlss"))
+        } catch (e) {
+          toast.error(err(e))
+        }
+        s = await refresh()
+      }
       // Frame generation turned on without its files: fetch them now (NVIDIA's release, ~70 MB; AMD's for FSR 3).
       if (name === "framegen" && on) await framegenFiles(s)
     },

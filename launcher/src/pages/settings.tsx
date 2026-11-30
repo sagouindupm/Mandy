@@ -290,7 +290,8 @@ function FramegenCard({ ctx }: { ctx: Ctx }) {
   const st = ctx.snap.settings
   const on = st.framegen
   const busy = ctx.running !== null
-  const fsr = st.fgType === "fsr" || (st.fgType === "auto" && fg.kind === "fsr3")
+  // On a card without DLSS Frame Generation (RTX 20/30) the engine runs FSR 3 whatever type is asked.
+  const fsr = st.fgType === "fsr" || fg.kind === "fsr3"
   const dlssOn = ctx.snap.dlssOk && st.dlssMode !== "off"
   const ready = ctx.snap.dlssOk && (!fsr || fg.amdOk)
   // FSR 3 shows 2 frames per rendered one whatever is asked.
